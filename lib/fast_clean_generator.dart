@@ -2,7 +2,7 @@
 ///
 /// This library provides the core logic for generating Domain, Data,
 /// and Presentation layers based on JSON schemas.
-library fast_clean_generator;
+library;
 
 export 'src/generate_code.dart' show GeneratorEngine;
 export 'src/models/generate_options.dart' show GenerateOptions;

@@ -1,3 +1,10 @@
+## 1.2.7
+
+- **Dart & Flutter Compatibility**: Updated SDK dependencies and `lints` package (to ^5.0.0) for seamless compatibility with Dart 3.x and modern Flutter SDKs.
+- **Clean Architecture & Code Hygiene**: Resolved Dart analyzer warnings regarding unnecessary library name directives.
+- **Optimized Package Distribution**: Introduced `.pubignore` to exclude IDE plugin build files, test caches, and git metadata, reducing pub.dev package size.
+- **Version Bump**: Synced CLI and IDE plugin versions to 1.2.7.
+
 ## 1.2.6
 
 - **Extended IDE Compatibility**: Updated `until-build` to support IntelliJ/Android Studio 2026.2 (build 262+) and 2026.3.
