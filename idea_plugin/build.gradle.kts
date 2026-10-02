@@ -26,7 +26,7 @@ dependencies {
         
         // Plugin IDs for Dart and Flutter
         plugin("Dart", "242.21829.3")
-        plugin("io.flutter", "82.0.1")
+        plugin("io.flutter", "82.0.2")
         
         instrumentationTools()
         
@@ -105,5 +105,7 @@ java {
 }
 
 tasks {
-    // Standard build tasks
+    buildSearchableOptions {
+        enabled = false
+    }
 }

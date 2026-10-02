@@ -27,9 +27,15 @@ doc/api/
 .pub-cache/
 coverage/
 
-# IDE specific
+# IDE & Gradle specific
 .idea/
 .vscode/
+.gradle/
+*.gradle/
+.intellijPlatform/
+idea_plugin/.gradle/
+idea_plugin/.intellijPlatform/
+idea_plugin/build/
 *.iml
 *.swp
 *~
