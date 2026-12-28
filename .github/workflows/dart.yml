@@ -33,7 +33,13 @@ jobs:
         run: dart format --output=none --set-exit-if-changed .
 
       - name: Analyze project source
-        run: dart analyze
+        run: dart analyze --fatal-infos --fatal-warnings
 
       - name: Run tests
         run: dart test
+
+      - name: Verify Dartdoc
+        run: dart doc --dry-run
+
+      - name: Verify package publishing dry-run
+        run: dart pub publish --dry-run

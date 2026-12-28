@@ -1,25 +1,36 @@
 # Example Usage
 
-This directory demonstrates the default convention used by **Fast Clean Generator**.
+This directory demonstrates both the CLI convention and the programmatic Dart API of **Fast Clean Generator**.
 
-## Quick Start
+## 1. CLI Quick Start
 
-To see the generator in action without affecting your main project, you can run it directly inside this `example` directory:
+To try the generator interactively in a temporary Flutter project:
 
-1. Open your terminal in the `example/` folder.
-2. Run the generator:
-   ```bash
-   fast_clean_gen generate
+1. Create or open a folder containing a `pubspec.yaml` with a `name:` field and copy `example/tool/schema.json` into `tool/schema.json`.
+2. Run:
+
+   ```sh
+   fcg generate
    ```
-3. When prompted for the JSON path, simply press **Enter**. It will use the default path: `tool/schema.json` (which already exists in this folder).
-4. Follow the interactive prompts (e.g., Feature: `todo`, Class: `Todo`).
 
-The generator will create a `lib/` directory inside this `example` folder with all the Clean Architecture layers.
+3. When prompted for the JSON path, press **Enter** to use the default `tool/schema.json`.
+4. Enter a feature name (e.g., `todo`) and root class name (e.g., `Todo`).
 
-## Using in your own project
+For non-interactive / CI usage:
 
-If you want to use the default settings in your Flutter project:
+```sh
+fcg generate --headless \
+  --json=tool/schema.json \
+  --feature=todo \
+  --class=Todo \
+  --crud=list,get,add,update,delete \
+  --components=all
+```
 
-1. Create a `tool/` directory in your project root.
-2. Place your JSON schema there and name it `schema.json`.
-3. Run `fcg generate` and press **Enter** for the path.
+## 2. Programmatic Dart API
+
+Run [example.dart](example.dart) to invoke `GeneratorEngine` directly inside an isolated temporary directory without modifying your workspace:
+
+```sh
+dart run example/example.dart
+```
