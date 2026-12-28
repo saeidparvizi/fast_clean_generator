@@ -4,6 +4,8 @@ import com.fastclean.plugin.generator.CliInvoker
 import com.fastclean.plugin.generator.ProjectStackDetector
 import com.fastclean.plugin.generator.StackSelection
 import com.intellij.notification.NotificationType
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.guessProjectDir
 import com.intellij.openapi.ui.ComboBox
@@ -33,6 +35,7 @@ class GenerateFeatureDialog(
     private val featureNameField = JBTextField()
     private val rootClassField = JBTextField()
     private val stateCombo = ComboBox(StackSelection.values())
+    private var userChangedStack = false
     private val jsonArea = JBTextArea(10, 50)
     private val statusLabel = JBLabel(" ")
 
@@ -75,8 +78,20 @@ class GenerateFeatureDialog(
             else -> "Generate New Clean Feature"
         }
 
+        stateCombo.addActionListener { userChangedStack = true }
         val projectDir = project?.guessProjectDir()?.path?.let { File(it) }
-        stateCombo.selectedItem = ProjectStackDetector.detect(projectDir)
+        if (projectDir != null) {
+            val app = ApplicationManager.getApplication()
+            val modality = ModalityState.any()
+            app.executeOnPooledThread {
+                val detected = ProjectStackDetector.detect(projectDir)
+                app.invokeLater({
+                    if (isDisposed || userChangedStack) return@invokeLater
+                    stateCombo.selectedItem = detected
+                    userChangedStack = false
+                }, modality)
+            }
+        }
 
         // Adjust default selections based on mode
         if (mode != "all") {

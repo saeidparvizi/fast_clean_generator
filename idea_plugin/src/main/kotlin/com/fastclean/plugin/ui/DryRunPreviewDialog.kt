@@ -3,6 +3,7 @@ package com.fastclean.plugin.ui
 import com.fastclean.plugin.generator.CliJsonResponse
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.treeStructure.Tree
@@ -119,7 +120,7 @@ class DryRunPreviewDialog(
                 append(", ${response.warnings.size} warning(s)")
             }
             if (!response.version.isNullOrBlank()) {
-                append(" &nbsp;(CLI v${response.version})")
+                append(" &nbsp;(CLI v${StringUtil.escapeXmlEntities(response.version)})")
             }
             append("</html>")
         }

@@ -802,4 +802,118 @@ class CliInvokerTest : BasePlatformTestCase() {
             capturedArgs.single()
         )
     }
+
+    fun testFallbackDiscoveryWhenPathIsEmptyOnUnixAndWindows() = withTempDir { tempDir ->
+        val unixHome = Files.createDirectory(tempDir.resolve("unix_home"))
+        val unixPubBin = Files.createDirectories(unixHome.resolve(".pub-cache/bin"))
+        val unixBin = makeExecutable(unixPubBin, "fcg")
+
+        val unixFromHomeEnv = CliInvoker(
+            project = project,
+            osNameProvider = { "Mac OS X" },
+            envProvider = { mapOf("PATH" to "", "HOME" to unixHome.toString()) },
+            userHomeProvider = { null }
+        )
+        val unixCandidates = unixFromHomeEnv.resolveCliCandidates()
+        assertEquals(listOf("fcg"), unixCandidates.map { it.displayName })
+        assertEquals(unixBin.absolutePath, unixCandidates.single().executablePath)
+        assertTrue(
+            unixFromHomeEnv.buildProcessEnvironment()["PATH"].orEmpty()
+                .contains(unixPubBin.toFile().path)
+        )
+
+        val unixFromUserHomeProp = CliInvoker(
+            project = project,
+            osNameProvider = { "Mac OS X" },
+            envProvider = { emptyMap() },
+            userHomeProvider = { unixHome.toString() }
+        )
+        assertEquals(
+            listOf(unixBin.absolutePath),
+            unixFromUserHomeProp.resolveCliCandidates().map { it.executablePath }
+        )
+
+        val winLocal = Files.createDirectory(tempDir.resolve("win_local"))
+        val winLocalBin = Files.createDirectories(winLocal.resolve("Pub/Cache/bin"))
+        val winBat = winLocalBin.resolve("fast_clean_generator.bat").toFile().apply {
+            writeText("@echo off\n", StandardCharsets.UTF_8)
+        }
+        val winRoaming = Files.createDirectory(tempDir.resolve("win_roaming"))
+        val winRoamingBin = Files.createDirectories(winRoaming.resolve("Pub/Cache/bin"))
+        val winRoamingFcg = winRoamingBin.resolve("fcg.bat").toFile().apply {
+            writeText("@echo off\n", StandardCharsets.UTF_8)
+        }
+
+        val winInvoker = CliInvoker(
+            project = project,
+            osNameProvider = { "Windows 11" },
+            envProvider = {
+                mapOf(
+                    "PATH" to "",
+                    "LOCALAPPDATA" to winLocal.toString(),
+                    "APPDATA" to winRoaming.toString()
+                )
+            },
+            userHomeProvider = { null }
+        )
+        val winCandidates = winInvoker.resolveCliCandidates()
+        assertEquals(
+            listOf(winBat.absolutePath, winRoamingFcg.absolutePath),
+            winCandidates.map { it.executablePath }
+        )
+        val winEnvPath = winInvoker.buildProcessEnvironment()["PATH"].orEmpty()
+        assertTrue(winEnvPath.contains(winLocalBin.toFile().path))
+        assertTrue(winEnvPath.contains(winRoamingBin.toFile().path))
+    }
+
+    fun testSelectFilesToOpenPrioritizesV2ScreensBlocCubitAndNotifier() = withTempDir { tempDir ->
+        val screen = tempDir.resolve("lib/features/orders/presentation/pages/orders_screen.dart").toFile()
+        val bloc = tempDir.resolve("lib/features/orders/presentation/bloc/order_bloc.dart").toFile()
+        val cubit = tempDir.resolve("lib/features/orders/presentation/cubit/order_cubit.dart").toFile()
+        val notifier = tempDir.resolve("lib/features/orders/presentation/notifiers/order_notifier.dart").toFile()
+        val entity = tempDir.resolve("lib/features/orders/domain/entities/order_entity.dart").toFile()
+        val other = tempDir.resolve("lib/features/orders/routes/orders_routes.dart").toFile()
+        listOf(screen, bloc, cubit, notifier, entity, other).forEach {
+            it.parentFile.mkdirs()
+            it.writeText("// file", StandardCharsets.UTF_8)
+        }
+
+        val selected = CliInvoker.selectFilesToOpen(
+            projectPath = tempDir.toString(),
+            relativePaths = listOf(
+                "lib/features/orders/routes/orders_routes.dart",
+                "lib/features/orders/domain/entities/order_entity.dart",
+                "lib/features/orders/presentation/notifiers/order_notifier.dart",
+                "lib/features/orders/presentation/cubit/order_cubit.dart",
+                "lib/features/orders/presentation/bloc/order_bloc.dart",
+                "lib/features/orders/presentation/pages/orders_screen.dart"
+            )
+        )
+        assertEquals(
+            listOf(screen, bloc, cubit, notifier, entity).map { it.canonicalFile },
+            selected.map { it.canonicalFile }
+        )
+    }
+
+    fun testBuildCommandLineIncludesEnrichedPathAndUnicodeProjectPath() = withTempDir { tempDir ->
+        val spacedDir = Files.createDirectories(tempDir.resolve("My Flutter App (تست)"))
+        val unixHome = Files.createDirectories(tempDir.resolve("home_dir"))
+        val pubBin = Files.createDirectories(unixHome.resolve(".pub-cache/bin"))
+        val invoker = CliInvoker(
+            project = project,
+            osNameProvider = { "Mac OS X" },
+            envProvider = { mapOf("HOME" to unixHome.toString()) },
+            userHomeProvider = { unixHome.toString() }
+        )
+        val cmd = invoker.buildCommandLine(
+            projectPath = spacedDir.toString(),
+            featureName = "orders",
+            rootClassName = "Order",
+            jsonFilePath = spacedDir.resolve("schema.json").toString(),
+            crudMethods = listOf("list"),
+            candidate = CliCandidate(pubBin.resolve("fcg").toString(), displayName = "fcg")
+        )
+        assertEquals(spacedDir.toFile(), cmd.workDirectory)
+        assertTrue(cmd.environment["PATH"].orEmpty().contains(pubBin.toFile().path))
+    }
 }

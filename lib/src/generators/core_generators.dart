@@ -41,8 +41,8 @@ class ServerException implements Exception {
 import 'package:dartz/dartz.dart';
 import '../exceptions/failure.dart';
 
-abstract class BaseUseCase<Type, Params> {
-  Future<Either<Failure, Type>> call(Params params);
+abstract class BaseUseCase<T, Params> {
+  Future<Either<Failure, T>> call(Params params);
 }
 
 class NoParams {}

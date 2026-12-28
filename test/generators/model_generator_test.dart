@@ -47,7 +47,7 @@ void main() {
 
       expect(result,
           contains('factory TaskModel.fromJson(Map<String, dynamic> json)'));
-      expect(result, contains("id: json['id'],"));
+      expect(result, contains("id: (json['id'] as num?)?.toInt(),"));
       expect(result, contains("title: json['title'],"));
       expect(result, contains('Map<String, dynamic> toJson()'));
       expect(result, contains("'id': id,"));
@@ -91,13 +91,13 @@ void main() {
       expect(
           result,
           contains(
-              "owner: json['owner'] != null ? OwnerModel.fromJson(json['owner']) : null,"));
+              "owner: json['owner'] != null ? OwnerModel.fromJson(Map<String, dynamic>.from(json['owner'] as Map)) : null,"));
 
       // Check fromJson for List of Maps
       expect(
           result,
           contains(
-              "tags: (json['tags'] as List?)?.map((e) => TagsModel.fromJson(e)).toList(),"));
+              "tags: (json['tags'] as List?)?.map((e) => TagsModel.fromJson(Map<String, dynamic>.from(e as Map))).toList(),"));
     });
 
     test('generateModel recursive toJson for nested objects', () {
@@ -117,12 +117,37 @@ void main() {
         fileBase: {},
       );
 
-      // Verify toJson calls for children with proper casting
-      expect(result, contains("'author': (author as AuthorModel?)?.toJson(),"));
       expect(
-          result,
-          contains(
-              "'comments': comments?.map((e) => (e as CommentsModel).toJson()).toList(),"));
+          result, contains('factory PostModel.fromEntity(PostEntity entity)'));
+      expect(
+        result,
+        contains(
+          'author: entity.author != null ? AuthorModel.fromEntity(entity.author!) : null,',
+        ),
+      );
+      expect(
+        result,
+        contains(
+          'comments: entity.comments?.map(CommentsModel.fromEntity).toList(),',
+        ),
+      );
+      // Verify safe recursive toJson for both Models and raw Entities
+      expect(
+        result,
+        contains(
+          "'author': switch (author) {\n"
+          '        final AuthorModel m => m.toJson(),\n'
+          '        final m? => AuthorModel.fromEntity(m).toJson(),\n'
+          '        null => null,\n'
+          '      },',
+        ),
+      );
+      expect(
+        result,
+        contains(
+          "'comments': comments?.map((e) => e is CommentsModel ? e.toJson() : CommentsModel.fromEntity(e).toJson()).toList(),",
+        ),
+      );
     });
 
     test('generateModel handles primitive lists in fromJson and toJson', () {
@@ -143,11 +168,11 @@ void main() {
       expect(
           result,
           contains(
-              "tags: json['tags'] != null ? List<String>.from(json['tags']) : null,"));
+              "tags: json['tags'] != null ? List<String>.from(json['tags'] as List) : null,"));
       expect(
           result,
           contains(
-              "scores: json['scores'] != null ? List<int>.from(json['scores']) : null,"));
+              "scores: (json['scores'] as List?)?.map((e) => (e as num).toInt()).toList(),"));
       expect(result, contains("'tags': tags,"));
       expect(result, contains("'scores': scores,"));
     });
@@ -184,7 +209,7 @@ void main() {
       expect(
         result,
         contains(
-          'TaskModel.fromJson(item as Map<String, dynamic>)',
+          'TaskModel.fromJson(Map<String, dynamic>.from(item as Map))',
         ),
       );
     });

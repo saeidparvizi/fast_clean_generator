@@ -1,3 +1,16 @@
+## 2.0.2
+
+### Fixed
+- **Nested `Entity` Serialization (`Model.fromEntity` & Safe `toJson`)**: Added recursive `factory <Name>Model.fromEntity(<Name>Entity entity)` constructors, updated `toJson()` to safely serialize both `NestedModel` and raw `NestedEntity` instances via Dart 3 pattern matching (zero `TypeError`), and updated GetX, BLoC/Cubit, and Riverpod `add`/`update` mutation payloads to call `<Name>Model.fromEntity(...).toJson()` so `Dio`/`GetConnect` never throw `JsonUnsupportedObjectError`.
+- **Runtime JSON Coercion & Key Safety**: Coerced `double` / `int` fields and numeric lists safely (`(json['k'] as num?)?.toDouble()` / `.toInt()`), promoted mixed `[int, double]` lists to `List<double>` and heterogeneous lists to `List<dynamic>`, wrapped nested `Map` / `fromJsonList` entries with `Map<String, dynamic>.from(...)`, sanitized non-alphanumeric characters in `toSnakeFromKey` (preserving leading `_`), and rejected empty-identifier nested keys with `JsonSchemaException`.
+- **`flutter_lints 6.0.0` Zero-Info Compliance**: Renamed `BaseUseCase<Type, Params>` to `BaseUseCase<T, Params>`, switched `RepositoryImpl` to `required this.executor,`, and removed unnecessary `\"` escapes in GetX `DeleteDialog`.
+- **DI Merge Guard**: Replaced substring checks with word-boundary regex (`\b<param>\s*:`) in GetX `BindingGenerator` and `get_it` DI merging so `subOrdersUseCase:` never suppresses `ordersUseCase:`.
+- **MCP `stdout` Isolation**: Wrapped `McpCommand` execution in `runZoned` redirecting stray `print()` calls to diagnostics (`stderr`) so `stdout` carries strictly valid JSON-RPC frames.
+- **JetBrains / Android Studio Plugin Reliability**: Fixed modal `Preview (Dry Run)` callback hang (`ModalityState.current()`), added `user.home` fallback + enriched `PATH` injection into `GeneralCommandLine` for GUI launches, moved `ProjectStackDetector.detect` and `selectFilesToOpen` off EDT, switched CLI actions to cancelable `Task.Backgroundable` with 60s kill-on-timeout, removed `deleteOnExit()` leaks, prioritized v2 files (`_screen`, `_bloc`, `_cubit`, `_notifier`), and HTML-escaped preview version strings.
+
+### Changed
+- Synchronized the multi-stack + AI-Native SEO `<description>` across `idea_plugin/src/main/resources/META-INF/plugin.xml` and `idea_plugin/build.gradle.kts`, and removed `MARATHON_HANDOFF.md` from the repository and `.pubignore`.
+
 ## 2.0.1
 
 ### Fixed

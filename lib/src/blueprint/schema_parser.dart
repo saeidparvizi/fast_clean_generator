@@ -159,18 +159,7 @@ class SchemaParser {
 
       String? listElementType;
       if (value is List && value.isNotEmpty && value.first is! Map) {
-        final first = value.first;
-        if (first is String) {
-          listElementType = 'String';
-        } else if (first is int) {
-          listElementType = 'int';
-        } else if (first is double) {
-          listElementType = 'double';
-        } else if (first is bool) {
-          listElementType = 'bool';
-        } else {
-          listElementType = 'dynamic';
-        }
+        listElementType = inferListElementType(value);
       }
 
       String? nestedClass;

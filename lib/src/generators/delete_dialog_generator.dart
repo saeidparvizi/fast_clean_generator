@@ -41,7 +41,7 @@ String generateDeleteDialog({
   buffer.writeln('      title: Text(\'Delete $pascalModel\'),');
   buffer.writeln('      content: Text(');
   buffer.writeln(
-      '        \'Are you sure you want to delete \\"\$name\\"?\\nThis action cannot be undone.\',');
+      '        \'Are you sure you want to delete "\$name"?\\nThis action cannot be undone.\',');
   buffer.writeln('        textAlign: TextAlign.center,');
   buffer.writeln('      ),');
   buffer.writeln('      actionsAlignment: MainAxisAlignment.spaceEvenly,');

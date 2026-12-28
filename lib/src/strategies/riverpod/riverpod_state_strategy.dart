@@ -302,7 +302,13 @@ final ${camelFeature}RepositoryProvider = Provider<${pascalFeature}Repository>((
         ..writeln("import 'package:flutter_riverpod/flutter_riverpod.dart';")
         ..writeln(
           "import 'package:$projectName/features/$feature/domain/entities/${model.snakeName}_entity.dart';",
-        )
+        );
+      if (blueprint.hasAdd || blueprint.hasUpdate) {
+        b.writeln(
+          "import 'package:$projectName/features/$feature/data/models/${model.snakeName}_model.dart';",
+        );
+      }
+      b
         ..writeln(
           "import 'package:$projectName/features/$feature/presentation/providers/${snakeFeature}_providers.dart';",
         )
@@ -337,6 +343,12 @@ final ${camelFeature}RepositoryProvider = Provider<${pascalFeature}Repository>((
     }
 
     var src = existingContent;
+    if (blueprint.hasAdd || blueprint.hasUpdate) {
+      src = ensureImportOnce(
+        src,
+        "import 'package:$projectName/features/$feature/data/models/${model.snakeName}_model.dart';",
+      );
+    }
     if (blueprint.hasList && !src.contains('_fetchItems(')) {
       src = src.replaceFirst(
         'return const [];',
@@ -392,12 +404,9 @@ final ${camelFeature}RepositoryProvider = Provider<${pascalFeature}Repository>((
   String _buildAddMethod(FeatureBlueprint blueprint) {
     final model = blueprint.rootModel;
     final pascal = model.pascalName;
-    final payload = _buildPayloadMap(model, 'item');
     return '''
   Future<String?> add$pascal(${pascal}Entity item) async {
-    final payload = <String, dynamic>{
-$payload
-    };
+    final payload = ${pascal}Model.fromEntity(item).toJson();
     final result = await ref.read(add${pascal}UseCaseProvider)(
       {'${model.camelName}': payload},
     );
@@ -415,12 +424,9 @@ $payload
   String _buildUpdateMethod(FeatureBlueprint blueprint) {
     final model = blueprint.rootModel;
     final pascal = model.pascalName;
-    final payload = _buildPayloadMap(model, 'item');
     return '''
   Future<String?> update$pascal(${pascal}Entity item) async {
-    final payload = <String, dynamic>{
-$payload
-    };
+    final payload = ${pascal}Model.fromEntity(item).toJson();
     final result = await ref.read(update${pascal}UseCaseProvider)(
       {'${model.camelName}': payload},
     );
@@ -451,11 +457,6 @@ $payload
   }
 ''';
   }
-
-  String _buildPayloadMap(ModelBlueprint model, String targetVar) =>
-      model.fields
-          .map((f) => "      '${f.escapedJsonKey}': $targetVar.${f.fieldName},")
-          .join('\n');
 
   List<_RiverpodUseCaseSpec> _collectUseCaseSpecs(FeatureBlueprint blueprint) {
     final model = blueprint.rootModel;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:args/command_runner.dart';
@@ -31,14 +32,18 @@ class McpCommand extends Command<void> {
 
   @override
   Future<void> run() async {
-    final server = McpServer(
-      writeDiagnostic: _writeDiagnostic ?? (line) => stderr.writeln(line),
-    );
-
+    final diag = _writeDiagnostic ?? (line) => stderr.writeln(line);
+    final server = McpServer(writeDiagnostic: diag);
     final writer = _writeLine ?? _writeStdoutFrame;
-    await server.serveByteStream(
-      inputBytes: _inputBytes ?? stdin,
-      writeLine: writer,
+
+    await runZoned<Future<void>>(
+      () => server.serveByteStream(
+        inputBytes: _inputBytes ?? stdin,
+        writeLine: writer,
+      ),
+      zoneSpecification: ZoneSpecification(
+        print: (_, __, ___, line) => diag(line),
+      ),
     );
   }
 

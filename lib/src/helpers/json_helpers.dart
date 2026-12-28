@@ -102,8 +102,14 @@ void collectClasses(
 
   map.forEach((key, value) {
     if (value is Map) {
+      final nestedClass = toPascal(key);
+      if (nestedClass.isEmpty) {
+        throw JsonSchemaException(
+          'Nested object key "$key" does not produce a valid Dart class name.',
+        );
+      }
       collectClasses(
-        toPascal(key),
+        nestedClass,
         _toStringKeyMap(value, key),
         out,
         fileBase,
@@ -112,8 +118,14 @@ void collectClasses(
     } else if (value is List && value.isNotEmpty) {
       final first = value.first;
       if (first is Map) {
+        final nestedClass = toPascal(key);
+        if (nestedClass.isEmpty) {
+          throw JsonSchemaException(
+            'Nested object list key "$key" does not produce a valid Dart class name.',
+          );
+        }
         collectClasses(
-          toPascal(key),
+          nestedClass,
           _toStringKeyMap(first, key),
           out,
           fileBase,
