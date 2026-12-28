@@ -93,7 +93,7 @@ class MyApp extends StatelessWidget {
             dirName,
             '${model.snakeName}_state.dart',
           ),
-          content: _generateStateFile(blueprint),
+          content: _generateStateFile(blueprint, isCubit: isCubit),
           policy: FileOverwritePolicy.skipIfExists,
         ),
       );
@@ -217,18 +217,21 @@ class MyApp extends StatelessWidget {
 
   @override
   String buildAiSkillGuidance() => '''
-- **Presentation (BLoC / Cubit)** (`presentation/bloc` or `presentation/cubit`, `presentation/di`, `presentation/pages`, `presentation/widgets`): Dart 3 `sealed class` Events and States extending `Equatable`, `BlocProvider` + `BlocConsumer` screens with exhaustive `switch (state)` rendering, pure callback-based forms/dialogs, and `get_it` registration in `*_injection.dart` wired into `lib/core/di/injection_container.dart`.
+- **Presentation (BLoC / Cubit)** (`presentation/bloc` or `presentation/cubit`, `presentation/di`, `presentation/pages`, `presentation/widgets`): Canonical `part` / `part of` layout with Dart 3 `sealed class` Events and States extending `Equatable` inside `*_bloc.dart` / `*_cubit.dart`, `BlocProvider` + `BlocConsumer` screens with exhaustive `switch (state)` rendering, conditional `context.push<bool>` list reloads, pure callback-based forms/dialogs, and `get_it` registration in `*_injection.dart` wired into `lib/core/di/injection_container.dart`.
 - **Routes (`go_router`)** (`routes/*_routes.dart`, `lib/core/routes/app_routes.dart`, `lib/core/routes/app_router.dart`): Feature `List<RouteBase>` lists spread into `AppRouter.router` with `AppRoutes` constants (`context.push` / `context.pop`).
 - **Stack Rules**: Never introduce `package:get/` imports in BLoC/Cubit projects. Use `--bloc-style=cubit` when the project uses Cubit.''';
 
-  String _generateStateFile(FeatureBlueprint blueprint) {
+  String _generateStateFile(
+    FeatureBlueprint blueprint, {
+    required bool isCubit,
+  }) {
     final model = blueprint.rootModel;
     final pascal = model.pascalName;
     final pluralPascal = model.pluralPascalName;
+    final hostFile = '${model.snakeName}_${isCubit ? 'cubit' : 'bloc'}.dart';
 
     return '''
-import 'package:equatable/equatable.dart';
-import 'package:${blueprint.projectName}/features/${blueprint.featureName}/domain/entities/${model.snakeName}_entity.dart';
+part of '$hostFile';
 
 sealed class ${pascal}State extends Equatable {
   const ${pascal}State();
@@ -294,7 +297,7 @@ final class ${pascal}Error extends ${pascal}State {
 
     var src = existingContent.trim().isEmpty
         ? '''
-import 'package:equatable/equatable.dart';
+part of '${model.snakeName}_bloc.dart';
 
 sealed class ${pascal}Event extends Equatable {
   const ${pascal}Event();
@@ -304,14 +307,6 @@ sealed class ${pascal}Event extends Equatable {
 }
 '''
         : existingContent;
-
-    src = ensureImportOnce(src, "import 'package:equatable/equatable.dart';");
-    if (blueprint.hasAdd || blueprint.hasUpdate) {
-      src = ensureImportOnce(
-        src,
-        "import 'package:${blueprint.projectName}/features/${blueprint.featureName}/domain/entities/${model.snakeName}_entity.dart';",
-      );
-    }
 
     final events = <({String className, String code})>[
       if (blueprint.hasList)
@@ -398,15 +393,20 @@ final class Delete${pascal}Event extends ${pascal}Event {
     final useCases = _collectUseCaseSpecs(blueprint);
 
     final header = StringBuffer()
-      ..writeln("import 'package:flutter_bloc/flutter_bloc.dart';");
+      ..writeln("import 'package:equatable/equatable.dart';")
+      ..writeln("import 'package:flutter_bloc/flutter_bloc.dart';")
+      ..writeln(
+        "import 'package:$projectName/features/$feature/domain/entities/${model.snakeName}_entity.dart';",
+      );
     for (final uc in useCases) {
       header.writeln(
         "import 'package:$projectName/features/$feature/domain/usecases/${uc.fileName}';",
       );
     }
     header
-      ..writeln("import '${model.snakeName}_event.dart';")
-      ..writeln("import '${model.snakeName}_state.dart';")
+      ..writeln()
+      ..writeln("part '${model.snakeName}_event.dart';")
+      ..writeln("part '${model.snakeName}_state.dart';")
       ..writeln()
       ..writeln(
           'class ${pascal}Bloc extends Bloc<${pascal}Event, ${pascal}State> {')
@@ -436,12 +436,19 @@ final class Delete${pascal}Event extends ${pascal}Event {
 
     // Incremental merge when adding CRUD ops to an existing Bloc.
     var src = existingContent;
+    src = ensureImportOnce(src, "import 'package:equatable/equatable.dart';");
+    src = ensureImportOnce(
+      src,
+      "import 'package:$projectName/features/$feature/domain/entities/${model.snakeName}_entity.dart';",
+    );
     for (final uc in useCases) {
       src = ensureImportOnce(
         src,
         "import 'package:$projectName/features/$feature/domain/usecases/${uc.fileName}';",
       );
     }
+    src = _ensurePartDirective(src, "part '${model.snakeName}_event.dart';");
+    src = _ensurePartDirective(src, "part '${model.snakeName}_state.dart';");
 
     final ctorPattern = RegExp(
       '${RegExp.escape(pascal)}Bloc\\s*\\(\\s*\\{([\\s\\S]*?)\\}\\s*\\)',
@@ -500,23 +507,22 @@ final class Delete${pascal}Event extends ${pascal}Event {
     final feature = blueprint.featureName;
 
     final useCases = _collectUseCaseSpecs(blueprint);
-    final entityImportNeeded = blueprint.hasAdd || blueprint.hasUpdate;
 
     if (existingContent.trim().isEmpty) {
       final b = StringBuffer()
-        ..writeln("import 'package:flutter_bloc/flutter_bloc.dart';");
-      if (entityImportNeeded) {
-        b.writeln(
+        ..writeln("import 'package:equatable/equatable.dart';")
+        ..writeln("import 'package:flutter_bloc/flutter_bloc.dart';")
+        ..writeln(
           "import 'package:$projectName/features/$feature/domain/entities/${model.snakeName}_entity.dart';",
         );
-      }
       for (final uc in useCases) {
         b.writeln(
           "import 'package:$projectName/features/$feature/domain/usecases/${uc.fileName}';",
         );
       }
       b
-        ..writeln("import '${model.snakeName}_state.dart';")
+        ..writeln()
+        ..writeln("part '${model.snakeName}_state.dart';")
         ..writeln()
         ..writeln('class ${pascal}Cubit extends Cubit<${pascal}State> {')
         ..writeln('  ${pascal}Cubit({');
@@ -538,18 +544,18 @@ final class Delete${pascal}Event extends ${pascal}Event {
     }
 
     var src = existingContent;
-    if (entityImportNeeded) {
-      src = ensureImportOnce(
-        src,
-        "import 'package:$projectName/features/$feature/domain/entities/${model.snakeName}_entity.dart';",
-      );
-    }
+    src = ensureImportOnce(src, "import 'package:equatable/equatable.dart';");
+    src = ensureImportOnce(
+      src,
+      "import 'package:$projectName/features/$feature/domain/entities/${model.snakeName}_entity.dart';",
+    );
     for (final uc in useCases) {
       src = ensureImportOnce(
         src,
         "import 'package:$projectName/features/$feature/domain/usecases/${uc.fileName}';",
       );
     }
+    src = _ensurePartDirective(src, "part '${model.snakeName}_state.dart';");
 
     final ctorPattern = RegExp(
       '${RegExp.escape(pascal)}Cubit\\s*\\(\\s*\\{([\\s\\S]*?)\\}\\s*\\)',
@@ -848,18 +854,9 @@ $payloadMap
       ..writeln(
           "import 'package:$projectName/core/di/injection_container.dart';")
       ..writeln("import 'package:$projectName/core/utils/utils.dart';")
-      ..writeln("import 'package:$projectName/core/widgets/appbar.dart';");
-    if (!isCubit) {
-      b.writeln(
-        "import 'package:$projectName/features/$feature/presentation/$holderDir/${model.snakeName}_event.dart';",
-      );
-    }
-    b
+      ..writeln("import 'package:$projectName/core/widgets/appbar.dart';")
       ..writeln(
         "import 'package:$projectName/features/$feature/presentation/$holderDir/$holderFile';",
-      )
-      ..writeln(
-        "import 'package:$projectName/features/$feature/presentation/$holderDir/${model.snakeName}_state.dart';",
       );
     if (blueprint.hasDelete) {
       b.writeln(
@@ -888,8 +885,9 @@ $payloadMap
         ..writeln('                icon: const Icon(Icons.add),')
         ..writeln('                onPressed: () async {')
         ..writeln(
-            '                  await context.push(AppRoutes.${camel}Add);')
-        ..writeln('                  if (context.mounted) {')
+          '                  final changed = await context.push<bool>(AppRoutes.${camel}Add);',
+        )
+        ..writeln('                  if (changed == true && context.mounted) {')
         ..writeln('                    $reloadStmt')
         ..writeln('                  }')
         ..writeln('                },')
@@ -964,13 +962,17 @@ $payloadMap
           '                              icon: const Icon(Icons.edit),',
         )
         ..writeln('                              onPressed: () async {')
-        ..writeln('                                await context.push(')
+        ..writeln(
+          '                                final changed = await context.push<bool>(',
+        )
         ..writeln(
           "                                  '\${AppRoutes.${camel}Edit}?id=\${$camel.${model.idFieldName}}',",
         )
         ..writeln('                                  extra: $camel,')
         ..writeln('                                );')
-        ..writeln('                                if (context.mounted) {')
+        ..writeln(
+          '                                if (changed == true && context.mounted) {',
+        )
         ..writeln('                                  $reloadStmt')
         ..writeln('                                }')
         ..writeln('                              },')
@@ -1039,18 +1041,9 @@ $payloadMap
       ..writeln("import 'package:$projectName/core/widgets/appbar.dart';")
       ..writeln(
         "import 'package:$projectName/features/$feature/domain/entities/${model.snakeName}_entity.dart';",
-      );
-    if (!isCubit) {
-      b.writeln(
-        "import 'package:$projectName/features/$feature/presentation/$holderDir/${model.snakeName}_event.dart';",
-      );
-    }
-    b
-      ..writeln(
-        "import 'package:$projectName/features/$feature/presentation/$holderDir/$holderFile';",
       )
       ..writeln(
-        "import 'package:$projectName/features/$feature/presentation/$holderDir/${model.snakeName}_state.dart';",
+        "import 'package:$projectName/features/$feature/presentation/$holderDir/$holderFile';",
       )
       ..writeln()
       ..writeln('class ${pascal}Screen extends StatelessWidget {')
@@ -1178,18 +1171,9 @@ $payloadMap
       ..writeln(
           "import 'package:$projectName/core/di/injection_container.dart';")
       ..writeln("import 'package:$projectName/core/utils/utils.dart';")
-      ..writeln("import 'package:$projectName/core/widgets/appbar.dart';");
-    if (!isCubit) {
-      b.writeln(
-        "import 'package:$projectName/features/$feature/presentation/$holderDir/${model.snakeName}_event.dart';",
-      );
-    }
-    b
+      ..writeln("import 'package:$projectName/core/widgets/appbar.dart';")
       ..writeln(
         "import 'package:$projectName/features/$feature/presentation/$holderDir/$holderFile';",
-      )
-      ..writeln(
-        "import 'package:$projectName/features/$feature/presentation/$holderDir/${model.snakeName}_state.dart';",
       )
       ..writeln(
         "import 'package:$projectName/features/$feature/presentation/widgets/${model.snakeName}_form.dart';",
@@ -1262,18 +1246,9 @@ $payloadMap
       ..writeln("import 'package:$projectName/core/widgets/appbar.dart';")
       ..writeln(
         "import 'package:$projectName/features/$feature/domain/entities/${model.snakeName}_entity.dart';",
-      );
-    if (!isCubit) {
-      b.writeln(
-        "import 'package:$projectName/features/$feature/presentation/$holderDir/${model.snakeName}_event.dart';",
-      );
-    }
-    b
-      ..writeln(
-        "import 'package:$projectName/features/$feature/presentation/$holderDir/$holderFile';",
       )
       ..writeln(
-        "import 'package:$projectName/features/$feature/presentation/$holderDir/${model.snakeName}_state.dart';",
+        "import 'package:$projectName/features/$feature/presentation/$holderDir/$holderFile';",
       )
       ..writeln(
         "import 'package:$projectName/features/$feature/presentation/widgets/${model.snakeName}_form.dart';",
@@ -1339,6 +1314,31 @@ $payloadMap
         '              return const Center(child: CircularProgressIndicator());',
       )
       ..writeln('            }')
+      ..writeln('            if (resolved == null) {')
+      ..writeln('              return Center(')
+      ..writeln('                child: Padding(')
+      ..writeln('                  padding: const EdgeInsets.all(16.0),')
+      ..writeln('                  child: Column(')
+      ..writeln('                    mainAxisSize: MainAxisSize.min,')
+      ..writeln('                    children: [')
+      ..writeln('                      Text(')
+      ..writeln('                        state is ${pascal}Error')
+      ..writeln('                            ? state.message')
+      ..writeln(
+        "                            : 'Unable to load $pascal data. Please go back and try again.',",
+      )
+      ..writeln('                        textAlign: TextAlign.center,')
+      ..writeln('                      ),')
+      ..writeln('                      const SizedBox(height: 16),')
+      ..writeln('                      ElevatedButton(')
+      ..writeln('                        onPressed: () => context.pop(),')
+      ..writeln("                        child: const Text('Go Back'),")
+      ..writeln('                      ),')
+      ..writeln('                    ],')
+      ..writeln('                  ),')
+      ..writeln('                ),')
+      ..writeln('              );')
+      ..writeln('            }')
       ..writeln('            return Padding(')
       ..writeln('              padding: const EdgeInsets.all(16.0),')
       ..writeln('              child: ${pascal}Form(')
@@ -1354,6 +1354,40 @@ $payloadMap
       ..writeln('}');
     return b.toString();
   }
+}
+
+String _ensurePartDirective(String src, String partLine) {
+  final trimmedPart = partLine.trim();
+  if (RegExp(
+    '^${RegExp.escape(trimmedPart)}\\s*\$',
+    multiLine: true,
+  ).hasMatch(src)) {
+    return src;
+  }
+
+  final lines = src.split('\n');
+  int insertAfter = -1;
+  final directivePattern =
+      RegExp(r'''^\s*(?:import|part)\s+['"][^'"]+['"].*;\s*$''');
+  for (int i = 0; i < lines.length; i++) {
+    final trimmed = lines[i].trim();
+    if (directivePattern.hasMatch(trimmed)) {
+      insertAfter = i;
+      continue;
+    }
+    if (trimmed.isEmpty ||
+        trimmed.startsWith('//') ||
+        trimmed.startsWith('library')) {
+      continue;
+    }
+    break;
+  }
+
+  if (insertAfter >= 0) {
+    lines.insert(insertAfter + 1, trimmedPart);
+    return lines.join('\n');
+  }
+  return '$trimmedPart\n$src';
 }
 
 class _BlocUseCaseSpec {

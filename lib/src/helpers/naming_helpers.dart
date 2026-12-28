@@ -1,5 +1,5 @@
 /// Current package version string kept in sync with `pubspec.yaml`.
-const String kGeneratorVersion = '2.0.0';
+const String kGeneratorVersion = '2.0.1';
 
 const Set<String> _dartReservedKeywords = {
   'abstract',

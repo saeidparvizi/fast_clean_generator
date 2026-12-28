@@ -435,6 +435,8 @@ void main() {
         ),
       ).readAsStringSync();
       expect(skillBloc, contains('BLoC (cubit)'));
+      expect(skillBloc, contains('part of'));
+      expect(skillBloc, contains('context.push<bool>'));
       expect(skillBloc, contains('sealed class'));
       expect(skillBloc, contains('get_it'));
       expect(skillBloc, contains('go_router'));
@@ -456,6 +458,8 @@ void main() {
         ),
       ).readAsStringSync();
       expect(skillRiverpod, contains('Riverpod (AsyncNotifier)'));
+      expect(skillRiverpod, contains('apiClientProvider'));
+      expect(skillRiverpod, contains('ref.invalidateSelf()'));
       expect(skillRiverpod, contains('ref.watch'));
       expect(skillRiverpod, contains('AsyncValue'));
       final agentsRiverpod =

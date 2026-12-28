@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.fastclean"
-version = "2.0.0"
+version = "2.0.1"
 
 repositories {
     mavenCentral()
@@ -49,7 +49,7 @@ intellijPlatform {
     pluginConfiguration {
         id.set("com.fastclean.generator")
         name.set("Fast Clean Generator")
-        version.set("2.0.0")
+        version.set("2.0.1")
         
         vendor {
             name.set("Saeid Parvizi")
@@ -79,6 +79,12 @@ intellijPlatform {
         """.trimIndent())
 
         changeNotes.set("""
+            <h3>2.0.1</h3>
+            <ul>
+                <li><b>Riverpod 3 Compatibility:</b> Replaced removed <code>state.valueOrNull</code> mutations with <code>ref.invalidateSelf()</code> and renamed <code>apiProviderProvider</code> to <code>apiClientProvider</code>.</li>
+                <li><b>BLoC / Cubit Polish:</b> Switched generated events and states to canonical <code>part</code> / <code>part of</code> directives inside <code>*_bloc.dart</code> / <code>*_cubit.dart</code> and guarded list reloads with <code>context.push&lt;bool&gt;</code> (<code>changed == true &amp;&amp; context.mounted</code>).</li>
+                <li><b>GoRouter Web-Refresh Safety:</b> Added a clean missing-data fallback view with a Back button in <code>Edit*Screen</code> when <code>initialItem == null</code>.</li>
+            </ul>
             <h3>2.0.0</h3>
             <ul>
                 <li><b>Multi-Stack Engine:</b> Full support for <b>GetX</b> (default), <b>BLoC / Cubit</b> (Dart 3 sealed events/states + <code>get_it</code> + <code>go_router</code>), and zero-codegen <b>Riverpod</b> (<code>AsyncNotifier</code> + pure Provider DI + <code>go_router</code>).</li>
