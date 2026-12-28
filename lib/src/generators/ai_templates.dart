@@ -8,15 +8,24 @@ const String kAiSectionEndMarker = '<!-- END FAST_CLEAN_GENERATOR -->';
 String buildAgentSkillTemplate() => '''
 ---
 name: fast-clean-architecture
-description: Scaffolds Flutter Clean Architecture features (Domain, Data, Presentation, GetX bindings, controllers, routes, and recursive JSON models) deterministically using the `fcg` CLI instead of hand-writing boilerplate.
+description: Scaffolds Flutter Clean Architecture features (Domain, Data, Presentation, GetX bindings, controllers, routes, and recursive JSON models) deterministically using the `fcg` MCP server (`fcg mcp`) or CLI instead of hand-writing boilerplate.
 ---
 
 # Fast Clean Architecture Skill (`fcg`)
 
 ## Golden Rule
-NEVER hand-write Clean Architecture boilerplate folders or files from scratch. Always use `fcg` (`fast_clean_generator`) to scaffold and incrementally update features.
+NEVER hand-write Clean Architecture boilerplate folders or files from scratch. Always use `fcg` (`fast_clean_generator`) — either via the built-in MCP server (`fcg mcp`) or the headless CLI — to scaffold and incrementally update features.
 
-## Required Workflow
+## Option A — Built-in MCP Server (`fcg mcp`) [Preferred when connected]
+Use the deterministic MCP tools exposed by `fcg mcp`:
+- `fcg_inspect_project`: Reads `pubspec.yaml`, detects package name and HTTP client (`get` vs `dio`), lists `lib/features/`, and checks AI skill installation status.
+- `fcg_init_project`: Initializes `lib/core/`, networking (`get` | `dio`), `lib/main.dart`, and `pubspec.yaml` dependencies (supports `dryRun`).
+- `fcg_generate_feature`: Generates or incrementally merges a feature from `projectPath`, `featureName`, `className`, `jsonSchema`, `crud`, `components`, `dryRun`, and `force`, returning exact created/updated/skipped POSIX paths.
+- `fcg_setup_ai_skills`: Installs or updates AI skill and rule files (`targets`, `dryRun`, `force`).
+
+Always run `fcg_inspect_project` first, preview changes with `dryRun: true`, then execute with `dryRun: false` (leave `force: false` unless intentionally overwriting non-incremental files).
+
+## Option B — Headless CLI Workflow (`fcg generate --headless --json-output`)
 1. **Inspect first**: Check `pubspec.yaml`, existing folders under `lib/features/`, and `lib/core/routes/` to match project naming conventions.
 2. **First-time setup only** (if `lib/core/` is missing):
    - GetConnect: `fcg init`
@@ -63,7 +72,7 @@ alwaysApply: false
 
 - NEVER hand-write Clean Architecture boilerplate folders or files from scratch (`domain/`, `data/`, `presentation/`, `routes/`).
 - First inspect `pubspec.yaml`, `lib/features/`, and `lib/core/routes/` to match existing naming conventions.
-- Always generate or incrementally extend features via the CLI using `--json-file` and `--json-output`:
+- Always generate or incrementally extend features via the `fcg mcp` tools (`fcg_inspect_project`, `fcg_init_project`, `fcg_generate_feature`, `fcg_setup_ai_skills`) or the headless CLI using `--json-file` and `--json-output`:
   ```sh
   fcg generate --headless --feature <name> --class <Name> --crud <ops> --json-file <schema.json> --dry-run --json-output
   fcg generate --headless --feature <name> --class <Name> --crud <ops> --json-file <schema.json> --json-output
@@ -82,7 +91,7 @@ $kAiSectionBeginMarker
 - **Do NOT hand-write Clean Architecture boilerplate** (`domain/`, `data/`, `presentation/`, `routes/`). Always use the `fast_clean_generator` (`fcg`) CLI.
 - Before generating, inspect `pubspec.yaml`, `lib/features/`, and `lib/core/routes/`.
 - If `lib/core/` is not yet initialized, run `fcg init` (GetConnect) or `fcg init --http=dio` (Dio).
-- Preview first, then generate using a UTF-8 schema file and structured JSON output:
+- Preview first, then generate using `fcg mcp` (`fcg_inspect_project` -> `fcg_generate_feature` with `dryRun: true` then `false`) or the headless CLI with a UTF-8 schema file and structured JSON output:
   ```sh
   fcg generate --headless --feature <name> --class <Name> --crud <ops> --json-file <schema.json> --dry-run --json-output
   fcg generate --headless --feature <name> --class <Name> --crud <ops> --json-file <schema.json> --json-output

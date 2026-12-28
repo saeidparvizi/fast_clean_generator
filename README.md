@@ -8,19 +8,86 @@ A Dart CLI and library code generator that accelerates Flutter development by sc
 
 ---
 
-## AI-Native Workflow: Works as a Skill for Antigravity, Cursor, Claude Code & Copilot
+## Use with AI Agents (MCP + Agent Skills)
 
-Stop letting AI coding agents hand-write inconsistent Clean Architecture boilerplate. Run **one command** inside your Flutter project:
+Stop letting AI coding agents hand-write inconsistent Clean Architecture boilerplate. `fast_clean_generator` integrates natively with modern coding assistants via **both** a built-in zero-dependency **MCP stdio server** (`fcg mcp`) and installable **Agent Skills & Rules** (`fcg ai-init`).
+
+### 1. Connect the Built-in MCP Server (`fcg mcp`)
+
+`fcg mcp` runs a pure Dart JSON-RPC 2.0 Model Context Protocol server over `stdio` (strictly JSON-RPC frames on `stdout`, diagnostics on `stderr`, zero extra dependencies).
+
+Add it to your AI client's MCP config:
+
+**Antigravity** (`~/.gemini/antigravity/mcp_config.json`)
+```json
+{
+  "mcpServers": {
+    "fast_clean_generator": {
+      "command": "fcg",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+**Cursor** (`.cursor/mcp.json`)
+```json
+{
+  "mcpServers": {
+    "fast_clean_generator": {
+      "command": "fcg",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+**Claude Code** (`.mcp.json`, or run `claude mcp add fast_clean_generator -- fcg mcp`)
+```json
+{
+  "mcpServers": {
+    "fast_clean_generator": {
+      "command": "fcg",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+**Windsurf** (`~/.codeium/windsurf/mcp_config.json`)
+```json
+{
+  "mcpServers": {
+    "fast_clean_generator": {
+      "command": "fcg",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Exposed deterministic MCP tools (all validated strictly against `projectPath` to prevent path traversal):
+
+| Tool | Key Arguments | Purpose |
+| --- | --- | --- |
+| `fcg_inspect_project` | `projectPath` | Reads `pubspec.yaml`, detects package name & HTTP client (`get` vs `dio`), lists `lib/features/`, and checks AI skill installation status. |
+| `fcg_init_project` | `projectPath`, `httpClient`, `dryRun` | Scaffolds Clean Architecture core files, networking (`get` \| `dio`), `lib/main.dart`, and `pubspec.yaml` dependencies. |
+| `fcg_generate_feature` | `projectPath`, `featureName`, `className`, `jsonSchema`, `crud`, `components`, `dryRun`, `force` | Generates or incrementally merges feature layers and returns exact created/updated/skipped POSIX file paths. |
+| `fcg_setup_ai_skills` | `projectPath`, `targets`, `dryRun`, `force` | Installs or updates Agent Skill, Cursor rule, `AGENTS.md`, and Copilot instructions. |
+
+### 2. Install Agent Skills & Rules (`fcg ai-init`)
+
+Run **one command** inside your Flutter project:
 
 ```sh
 fcg ai-init
 ```
 
-`fcg ai-init` installs clean, idempotent instructions so Antigravity, Claude Code, Codex, Gemini CLI, Cursor, and GitHub Copilot treat `fcg` as your project's deterministic Clean Architecture engine:
+`fcg ai-init` installs clean, idempotent instructions teaching Antigravity, Claude Code, Codex, Gemini CLI, Cursor, and GitHub Copilot to use `fcg mcp` tools and the headless CLI:
 
 | Target | Generated File | Behavior |
 | --- | --- | --- |
-| `skill` | `.agents/skills/fast-clean-architecture/SKILL.md` | Open Agent Skills YAML frontmatter + deterministic `fcg` workflow. |
+| `skill` | `.agents/skills/fast-clean-architecture/SKILL.md` | Open Agent Skills YAML frontmatter + `fcg mcp` and CLI workflows. |
 | `cursor` | `.cursor/rules/fast-clean-architecture.mdc` | Cursor MDC rule scoped to `lib/**/*.dart`. |
 | `agents` | `AGENTS.md` | Marker-guarded section (`BEGIN`/`END FAST_CLEAN_GENERATOR`); preserves existing content. |
 | `copilot` | `.github/copilot-instructions.md` | Marker-guarded section; preserves existing content. |
@@ -31,7 +98,9 @@ Install only specific targets, preview without writing, or request machine-reada
 fcg ai-init --target=skill,cursor --dry-run --json-output
 ```
 
-Then AI agents (and CI pipelines) preview and generate features deterministically using UTF-8 schema files and structured JSON output:
+### 3. Headless CLI Fallback (`--headless --json-output`)
+
+When not connected over MCP (or in CI pipelines), agents preview and generate features deterministically using UTF-8 schema files and structured JSON output:
 
 ```sh
 # 1. Preview without touching disk
@@ -46,7 +115,7 @@ Every `--json-output` response emits a single valid JSON object to `stdout` (zer
 ```json
 {
   "ok": true,
-  "version": "1.4.0",
+  "version": "1.5.0",
   "command": "generate",
   "dryRun": false,
   "feature": "todo",
@@ -67,6 +136,7 @@ On failure, `ok` is `false`, `error` contains `{"code": "...", "message": "..."}
 
 - **Full Project Bootstrapping (`create`)**: Runs `flutter create` and automatically initializes Clean Architecture layers, theme, translations, and routing.
 - **Core Scaffolding (`init`)**: Generates `Failure`, `ServerException`, `BaseUseCase`, `RepositoryExecutor`, `AppTheme`, `AppTranslations`, reusable widgets, and either **GetConnect** or **Dio** networking (`--http`).
+- **Built-in MCP Stdio Server (`mcp`)**: Zero-dependency JSON-RPC 2.0 server exposing `fcg_inspect_project`, `fcg_init_project`, `fcg_generate_feature`, and `fcg_setup_ai_skills` with strict schemas and path-traversal protection.
 - **Universal AI Onboarding (`ai-init`)**: Installs Agent Skill, Cursor MDC rule, `AGENTS.md`, and Copilot instructions in one command.
 - **Complete Layer Generation (`generate`)**: Produces Domain, Data, Presentation, and Route files for each feature.
 - **Recursive Nested Models**: Discovers nested JSON objects and lists of maps to generate matching Entities and Models automatically.
@@ -174,6 +244,7 @@ fcg generate --headless \
 | *(global)* | `--help` | `-h` | Show usage help for the CLI or a subcommand. |
 | `create <name>` | `--org` | `-o` | Organization identifier in reverse domain notation (e.g., `com.example`). |
 | `init` | `--http` | `-n` | Networking client: `get` (default) or `dio`. |
+| `mcp` | — | — | Start the built-in MCP JSON-RPC 2.0 server over `stdio` (`stdout` strictly reserved for protocol frames). |
 | `ai-init` | `--target` | — | Comma-separated targets: `all` (default), `skill`, `cursor`, `copilot`, `agents`. |
 | `ai-init` | `--dry-run` | — | Preview files that would be created, updated, or skipped without writing. |
 | `ai-init` | `--force` | — | Overwrite existing standalone AI files (`SKILL.md`, `.cursor/rules/*.mdc`). |
@@ -246,7 +317,7 @@ For programmatic usage in Dart (including `dryRun` and `GenerationResult`), see 
 ## Quality Assurance
 
 - **Strict Static Analysis**: Passes `dart analyze --fatal-infos --fatal-warnings` with strict casts, strict inference, strict raw types, and `public_member_api_docs`.
-- **Comprehensive Parallel Testing**: **112 tests** (~96.9% line coverage across 33 `lib/` files) running safely in parallel (no `dart_test.yaml` serial workaround), covering helpers, CLI commands, interactive `stdin` flows, AI templates/markers, end-to-end subprocess runs, incremental merges, edge cases, and regression fixes.
+- **Comprehensive Parallel Testing**: **122 tests** running safely in parallel (no `dart_test.yaml` serial workaround), covering helpers, CLI commands, interactive `stdin` flows, AI templates/markers, MCP JSON-RPC 2.0 protocol and subprocess E2E tests, incremental merges, edge cases, and regression fixes.
 - **Generated-Code Verification**: Offline integration tests run `dart analyze --fatal-warnings` on generated GetConnect and Dio projects (including `update` CRUD, nested objects, primitive lists, irregular plurals, multi-word camelCase features, and Dart reserved keywords).
 - **Cross-Platform CI/CD**: Automated GitHub Actions run formatting, strict static analysis, and parallel tests on `ubuntu-latest`, `macos-latest`, and `windows-latest`, plus `dart doc --dry-run` and `dart pub publish --dry-run` on `ubuntu-latest`.
 

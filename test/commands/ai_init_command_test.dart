@@ -83,6 +83,11 @@ void main() {
       expect(skill, startsWith('---\n'));
       expect(skill, contains('name: fast-clean-architecture'));
       expect(skill, contains('description: '));
+      expect(skill, contains('fcg mcp'));
+      expect(skill, contains('fcg_inspect_project'));
+      expect(skill, contains('fcg_init_project'));
+      expect(skill, contains('fcg_generate_feature'));
+      expect(skill, contains('fcg_setup_ai_skills'));
       expect(skill, contains('fcg generate --headless'));
       expect(skill, contains('--json-file'));
       expect(skill, contains('--json-output'));
