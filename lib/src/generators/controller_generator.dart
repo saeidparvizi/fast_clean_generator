@@ -570,6 +570,32 @@ class ControllerGenerator {
         );
         buffer.writeln('  }\n');
       }
+      if (crudMethods.contains('update')) {
+        buffer.writeln(
+          '  Future<void> update$pascalModel(${pascalModel}Entity $camelModel) async {',
+        );
+        buffer.writeln(
+          "    try { isLoading.value = true; error.value = ''; update();",
+        );
+        buffer.writeln(
+          '      final Map<String, dynamic> ${camelModel}Map = {',
+        );
+        jsonSchema.forEach((key, value) {
+          final escapedKey = escapeDartSingleQuoted(key);
+          buffer.writeln("        '$escapedKey': $camelModel.${toCamel(key)},");
+        });
+        buffer.writeln('      };');
+        buffer.writeln(
+          "      final result = await update${pascalModel}UseCase({'$camelModel': ${camelModel}Map});",
+        );
+        buffer.writeln(
+          "      result.fold((failure) => error.value = failure.toString(), (data) { final index = $pluralSnake.indexWhere((item) => item.${toCamel(actualIdField)} == data.${toCamel(actualIdField)}); if (index != -1) { $pluralSnake[index] = data; } update(); Get.back(); Get.snackbar('Success', '$pascalModel updated successfully'); });",
+        );
+        buffer.writeln(
+          '    } catch (e) { error.value = e.toString(); } finally { isLoading.value = false; update(); }',
+        );
+        buffer.writeln('  }\n');
+      }
       if (crudMethods.contains('delete')) {
         buffer.writeln('  Future<void> delete$pascalModel(dynamic id) async {');
         buffer
