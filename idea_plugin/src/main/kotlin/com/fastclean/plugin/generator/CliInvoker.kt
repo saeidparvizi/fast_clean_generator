@@ -4,8 +4,12 @@ import com.intellij.execution.ExecutionException
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.CapturingProcessHandler
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.ide.CopyPasteManager
+import com.intellij.openapi.progress.ProgressIndicator
+import com.intellij.openapi.progress.ProgressManager
+import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.guessProjectDir
 import com.intellij.openapi.ui.Messages
@@ -51,7 +55,9 @@ object ProjectStackDetector {
 
         val fcgFile = File(projectDir, "fcg.yaml")
         if (fcgFile.isFile) {
-            val map = parseFlatYaml(fcgFile.readText(StandardCharsets.UTF_8))
+            val content = runCatching { fcgFile.readText(StandardCharsets.UTF_8) }.getOrNull()
+                ?: return StackSelection.AUTO
+            val map = parseFlatYaml(content)
             val state = map["state"]?.lowercase()
             val blocStyle = map["bloc_style"]?.lowercase()
             return when (state) {
@@ -64,7 +70,9 @@ object ProjectStackDetector {
 
         val pubspecFile = File(projectDir, "pubspec.yaml")
         if (pubspecFile.isFile) {
-            val deps = parseDependencies(pubspecFile.readText(StandardCharsets.UTF_8))
+            val content = runCatching { pubspecFile.readText(StandardCharsets.UTF_8) }.getOrNull()
+                ?: return StackSelection.AUTO
+            val deps = parseDependencies(content)
             return when {
                 "flutter_bloc" in deps -> StackSelection.BLOC
                 "flutter_riverpod" in deps -> StackSelection.RIVERPOD
@@ -464,7 +472,8 @@ class CliInvoker @JvmOverloads constructor(
     private val osNameProvider: () -> String = { System.getProperty("os.name").orEmpty() },
     private val envProvider: () -> Map<String, String> = { defaultEnvironment() },
     private val processRunner: (GeneralCommandLine, Int) -> CliExecutionResult = ::defaultRunProcessCapturing,
-    private val tempDirProvider: () -> Path? = { null }
+    private val tempDirProvider: () -> Path? = { null },
+    private val userHomeProvider: () -> String? = { System.getProperty("user.home") }
 ) {
 
     companion object {
@@ -478,7 +487,7 @@ class CliInvoker @JvmOverloads constructor(
         const val MAX_AUTO_OPEN_FILES = 5
 
         internal const val VERSION_TIMEOUT_MS = 5_000
-        internal const val GENERATE_TIMEOUT_MS = 120_000
+        internal const val GENERATE_TIMEOUT_MS = 60_000
         internal const val OUTDATED_HEADLESS_MARKER = "Could not find an option named \"--headless\""
         internal const val OUTDATED_AI_INIT_MARKER = "Could not find a command named \"ai-init\""
         internal const val OUTDATED_JSON_OUTPUT_MARKER = "Could not find an option named \"--json-output\""
@@ -512,7 +521,7 @@ class CliInvoker @JvmOverloads constructor(
             timeoutMs: Int
         ): CliExecutionResult {
             val handler = CapturingProcessHandler(commandLine)
-            val output = handler.runProcess(timeoutMs)
+            val output = handler.runProcess(timeoutMs, true)
             val stderrText = if (output.isTimeout) {
                 listOf(output.stderr.trim(), "Process timed out after ${timeoutMs}ms.")
                     .filter { it.isNotEmpty() }
@@ -713,8 +722,11 @@ class CliInvoker @JvmOverloads constructor(
                 val lower = rel.lowercase()
                 when {
                     lower.endsWith("skill.md") -> 0
-                    lower.endsWith("_page.dart") -> 1
-                    lower.endsWith("_controller.dart") -> 2
+                    lower.endsWith("_page.dart") || lower.endsWith("_screen.dart") -> 1
+                    lower.endsWith("_controller.dart") ||
+                        lower.endsWith("_bloc.dart") ||
+                        lower.endsWith("_cubit.dart") ||
+                        lower.endsWith("_notifier.dart") -> 2
                     lower.endsWith("_entity.dart") -> 3
                     lower.endsWith("_model.dart") -> 4
                     lower.endsWith(".mdc") -> 5
@@ -874,20 +886,54 @@ class CliInvoker @JvmOverloads constructor(
             addDir(File(pubCache, "bin").path)
         }
 
+        val userHome = userHomeProvider()?.trim()?.takeIf { it.isNotEmpty() }
         if (windows) {
-            envValue(env, "LOCALAPPDATA", true)?.let {
-                addDir(File(File(File(it, "Pub"), "Cache"), "bin").path)
+            val localAppData = envValue(env, "LOCALAPPDATA", true)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: userHome?.let { File(File(it, "AppData"), "Local").path }
+            if (localAppData != null) {
+                addDir(File(File(File(localAppData, "Pub"), "Cache"), "bin").path)
             }
-            envValue(env, "APPDATA", true)?.let {
-                addDir(File(File(File(it, "Pub"), "Cache"), "bin").path)
+            val appData = envValue(env, "APPDATA", true)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: userHome?.let { File(File(it, "AppData"), "Roaming").path }
+            if (appData != null) {
+                addDir(File(File(File(appData, "Pub"), "Cache"), "bin").path)
             }
         } else {
-            envValue(env, "HOME", false)?.let {
-                addDir(File(it, ".pub-cache/bin").path)
+            val home = envValue(env, "HOME", false)?.trim()?.takeIf { it.isNotEmpty() } ?: userHome
+            if (home != null) {
+                addDir(File(home, ".pub-cache/bin").path)
             }
         }
 
         return dirs.values.toList()
+    }
+
+    /**
+     * Builds the environment map passed to [GeneralCommandLine], merging existing
+     * variables with discovered pub-cache and `PATH` directories so shell/batch
+     * wrappers (like `fcg` or `fast_clean_generator`) can locate `dart` even when
+     * Android Studio is launched from the macOS Dock or Windows Start Menu.
+     */
+    internal fun buildProcessEnvironment(
+        env: Map<String, String> = envProvider(),
+        windows: Boolean = isWindows()
+    ): Map<String, String> {
+        val mergedEnv = LinkedHashMap<String, String>(env)
+        val pathKey = if (windows) {
+            mergedEnv.keys.firstOrNull { it.equals("PATH", ignoreCase = true) } ?: "PATH"
+        } else {
+            "PATH"
+        }
+        val separator = if (windows) ";" else ":"
+        val pathEntries = linkedSetOf<String>()
+        defaultSearchDirectories(env, windows)
+            .map { it.path }
+            .filter { it.isNotBlank() }
+            .forEach { pathEntries.add(it) }
+        if (pathEntries.isNotEmpty()) {
+            mergedEnv[pathKey] = pathEntries.joinToString(separator)
+        }
+        return mergedEnv
     }
 
     private fun findExecutableInDirs(baseName: String, dirs: List<File>, windows: Boolean): File? {
@@ -1006,6 +1052,7 @@ class CliInvoker @JvmOverloads constructor(
             .withWorkDirectory(File(projectPath))
             .withCharset(StandardCharsets.UTF_8)
             .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE)
+            .withEnvironment(buildProcessEnvironment())
             .withExePath(target.executablePath)
             .withParameters(args)
     }
@@ -1034,6 +1081,7 @@ class CliInvoker @JvmOverloads constructor(
             .withWorkDirectory(File(projectPath))
             .withCharset(StandardCharsets.UTF_8)
             .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE)
+            .withEnvironment(buildProcessEnvironment())
             .withExePath(target.executablePath)
             .withParameters(args)
     }
@@ -1070,6 +1118,7 @@ class CliInvoker @JvmOverloads constructor(
             .withWorkDirectory(File(projectPath))
             .withCharset(StandardCharsets.UTF_8)
             .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE)
+            .withEnvironment(buildProcessEnvironment())
             .withExePath(target.executablePath)
             .withParameters(args)
     }
@@ -1085,6 +1134,7 @@ class CliInvoker @JvmOverloads constructor(
         val commandLine = GeneralCommandLine()
             .withCharset(StandardCharsets.UTF_8)
             .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE)
+            .withEnvironment(buildProcessEnvironment())
             .withExePath(target.executablePath)
             .withParameters(target.prefixArgs + listOf("--version"))
         if (!projectPath.isNullOrBlank()) {
@@ -1168,7 +1218,6 @@ class CliInvoker @JvmOverloads constructor(
         } else {
             Files.createTempFile("fast_clean_schema_", ".json")
         }
-        tempFile.toFile().deleteOnExit()
         return try {
             Files.writeString(tempFile, jsonSchema, StandardCharsets.UTF_8)
             block(tempFile)
@@ -1320,7 +1369,7 @@ class CliInvoker @JvmOverloads constructor(
         }
 
         val detected = detectCli(projectPath = projectPath, candidates = candidates)
-        if (!supportsAiNativeCli(detected?.version)) {
+        if (detected == null || !supportsAiNativeCli(detected.version)) {
             return CliOperationOutcome(
                 detectedVersion = detected?.version,
                 requiresUpgrade = true
@@ -1328,7 +1377,7 @@ class CliInvoker @JvmOverloads constructor(
         }
 
         val pair = executeWithFallback(
-            candidates = listOf(detected!!.candidate),
+            candidates = listOf(detected.candidate),
             commandBuilder = { candidate ->
                 buildAiInitCommandLine(
                     projectPath = projectPath,
@@ -1362,39 +1411,50 @@ class CliInvoker @JvmOverloads constructor(
     ) {
         val projectPath = project.guessProjectDir()?.path ?: return
         val application = ApplicationManager.getApplication()
-        application.executeOnPooledThread {
-            try {
-                val outcome = executeGenerate(
-                    projectPath = projectPath,
-                    featureName = featureName,
-                    rootClassName = rootClassName,
-                    jsonSchema = jsonSchema,
-                    crudMethods = crudMethods,
-                    components = components,
-                    state = state,
-                    blocStyle = blocStyle,
-                    dryRun = false,
-                    force = force
-                )
-                application.invokeLater {
-                    handleOperationOutcome(
-                        projectPath = projectPath,
-                        successHeader = "Feature '$featureName' generated successfully!",
-                        featureLabel = if (!state.isNullOrBlank()) "Multi-stack generation (--state)" else "Structured generation output (--json-output)",
-                        outcome = outcome
-                    )
-                }
-            } catch (e: Exception) {
-                application.invokeLater {
-                    if (project.isDisposed) return@invokeLater
-                    Messages.showErrorDialog(project, "Critical Error: ${e.message}", "Error")
+        ProgressManager.getInstance().run(
+            object : Task.Backgroundable(project, "Generating feature '$featureName'...", true) {
+                override fun run(indicator: ProgressIndicator) {
+                    indicator.isIndeterminate = true
+                    try {
+                        val outcome = executeGenerate(
+                            projectPath = projectPath,
+                            featureName = featureName,
+                            rootClassName = rootClassName,
+                            jsonSchema = jsonSchema,
+                            crudMethods = crudMethods,
+                            components = components,
+                            state = state,
+                            blocStyle = blocStyle,
+                            dryRun = false,
+                            force = force
+                        )
+                        val filesToOpen = if (outcome.isSuccess && outcome.jsonResponse != null) {
+                            selectFilesToOpen(projectPath, outcome.jsonResponse.created)
+                        } else {
+                            emptyList()
+                        }
+                        application.invokeLater {
+                            handleOperationOutcome(
+                                projectPath = projectPath,
+                                successHeader = "Feature '$featureName' generated successfully!",
+                                featureLabel = if (!state.isNullOrBlank()) "Multi-stack generation (--state)" else "Structured generation output (--json-output)",
+                                outcome = outcome,
+                                filesToOpen = filesToOpen
+                            )
+                        }
+                    } catch (e: Exception) {
+                        application.invokeLater {
+                            if (project.isDisposed) return@invokeLater
+                            Messages.showErrorDialog(project, "Critical Error: ${e.message}", "Error")
+                        }
+                    }
                 }
             }
-        }
+        )
     }
 
     /**
-     * Runs `fcg init` off the EDT, refreshes VFS, and notifies cleanly.
+     * Runs `fcg init` off the EDT with progress UI, refreshes VFS, and notifies cleanly.
      */
     fun initProject(
         state: String = "getx",
@@ -1403,34 +1463,46 @@ class CliInvoker @JvmOverloads constructor(
     ) {
         val projectPath = project.guessProjectDir()?.path ?: return
         val application = ApplicationManager.getApplication()
-        application.executeOnPooledThread {
-            try {
-                val outcome = executeInit(
-                    projectPath = projectPath,
-                    state = state,
-                    blocStyle = blocStyle,
-                    httpClient = httpClient
-                )
-                application.invokeLater {
-                    handleOperationOutcome(
-                        projectPath = projectPath,
-                        successHeader = "Clean Architecture initialized ($state, $httpClient)!",
-                        featureLabel = "Multi-stack project initialization ('fcg init --state')",
-                        outcome = outcome
-                    )
-                }
-            } catch (e: Exception) {
-                application.invokeLater {
-                    if (project.isDisposed) return@invokeLater
-                    Messages.showErrorDialog(project, "Critical Error: ${e.message}", "Error")
+        ProgressManager.getInstance().run(
+            object : Task.Backgroundable(project, "Initializing Clean Architecture ($state)...", true) {
+                override fun run(indicator: ProgressIndicator) {
+                    indicator.isIndeterminate = true
+                    try {
+                        val outcome = executeInit(
+                            projectPath = projectPath,
+                            state = state,
+                            blocStyle = blocStyle,
+                            httpClient = httpClient
+                        )
+                        val filesToOpen = if (outcome.isSuccess && outcome.jsonResponse != null) {
+                            selectFilesToOpen(projectPath, outcome.jsonResponse.created)
+                        } else {
+                            emptyList()
+                        }
+                        application.invokeLater {
+                            handleOperationOutcome(
+                                projectPath = projectPath,
+                                successHeader = "Clean Architecture initialized ($state, $httpClient)!",
+                                featureLabel = "Multi-stack project initialization ('fcg init --state')",
+                                outcome = outcome,
+                                filesToOpen = filesToOpen
+                            )
+                        }
+                    } catch (e: Exception) {
+                        application.invokeLater {
+                            if (project.isDisposed) return@invokeLater
+                            Messages.showErrorDialog(project, "Critical Error: ${e.message}", "Error")
+                        }
+                    }
                 }
             }
-        }
+        )
     }
 
     /**
      * Runs a non-destructive `--dry-run --json-output` preview off the EDT and delivers
-     * the [CliOperationOutcome] to [onComplete] on the EDT.
+     * the [CliOperationOutcome] to [onComplete] on the EDT using the caller's [ModalityState]
+     * so callbacks fire immediately while modal dialogs remain open.
      */
     fun previewFeatureAsync(
         featureName: String,
@@ -1448,6 +1520,7 @@ class CliInvoker @JvmOverloads constructor(
             return
         }
         val application = ApplicationManager.getApplication()
+        val modalityState = ModalityState.current()
         application.executeOnPooledThread {
             val outcome = try {
                 executeGenerate(
@@ -1472,15 +1545,13 @@ class CliInvoker @JvmOverloads constructor(
                     )
                 )
             }
-            application.invokeLater {
-                onComplete(outcome)
-            }
+            application.invokeLater({ onComplete(outcome) }, modalityState)
         }
     }
 
     /**
-     * Runs `fcg ai-init --target=<targets> --json-output` off the EDT, refreshes VFS,
-     * opens newly created AI instruction files, and displays a rich IDE notification.
+     * Runs `fcg ai-init --target=<targets> --json-output` off the EDT with progress UI,
+     * refreshes VFS, opens newly created AI instruction files, and displays a rich IDE notification.
      */
     fun setupAiSkills(
         targets: List<String> = listOf("all"),
@@ -1488,36 +1559,48 @@ class CliInvoker @JvmOverloads constructor(
     ) {
         val projectPath = project.guessProjectDir()?.path ?: return
         val application = ApplicationManager.getApplication()
-        application.executeOnPooledThread {
-            try {
-                val outcome = executeAiInit(
-                    projectPath = projectPath,
-                    targets = targets,
-                    dryRun = false,
-                    force = force
-                )
-                application.invokeLater {
-                    handleOperationOutcome(
-                        projectPath = projectPath,
-                        successHeader = "AI agent skills and rules installed!",
-                        featureLabel = "AI Agent Skill setup ('fcg ai-init')",
-                        outcome = outcome
-                    )
-                }
-            } catch (e: Exception) {
-                application.invokeLater {
-                    if (project.isDisposed) return@invokeLater
-                    Messages.showErrorDialog(project, "Critical Error: ${e.message}", "Error")
+        ProgressManager.getInstance().run(
+            object : Task.Backgroundable(project, "Installing AI skills & rules (fcg ai-init)...", true) {
+                override fun run(indicator: ProgressIndicator) {
+                    indicator.isIndeterminate = true
+                    try {
+                        val outcome = executeAiInit(
+                            projectPath = projectPath,
+                            targets = targets,
+                            dryRun = false,
+                            force = force
+                        )
+                        val filesToOpen = if (outcome.isSuccess && outcome.jsonResponse != null) {
+                            selectFilesToOpen(projectPath, outcome.jsonResponse.created)
+                        } else {
+                            emptyList()
+                        }
+                        application.invokeLater {
+                            handleOperationOutcome(
+                                projectPath = projectPath,
+                                successHeader = "AI agent skills and rules installed!",
+                                featureLabel = "AI Agent Skill setup ('fcg ai-init')",
+                                outcome = outcome,
+                                filesToOpen = filesToOpen
+                            )
+                        }
+                    } catch (e: Exception) {
+                        application.invokeLater {
+                            if (project.isDisposed) return@invokeLater
+                            Messages.showErrorDialog(project, "Critical Error: ${e.message}", "Error")
+                        }
+                    }
                 }
             }
-        }
+        )
     }
 
     private fun handleOperationOutcome(
         projectPath: String,
         successHeader: String,
         featureLabel: String,
-        outcome: CliOperationOutcome
+        outcome: CliOperationOutcome,
+        filesToOpen: List<File> = emptyList()
     ) {
         if (project.isDisposed) return
 
@@ -1537,11 +1620,6 @@ class CliInvoker @JvmOverloads constructor(
             }
             outcome.isSuccess -> {
                 val response = outcome.jsonResponse
-                val filesToOpen = if (response != null) {
-                    selectFilesToOpen(projectPath, response.created)
-                } else {
-                    emptyList()
-                }
                 refreshAndOpenFiles(projectPath, filesToOpen)
 
                 if (response != null) {
@@ -1594,7 +1672,7 @@ class CliInvoker @JvmOverloads constructor(
     }
 
     private fun refreshAndOpenFiles(projectPath: String, ioFiles: List<File>) {
-        val projectVFile = VfsUtil.findFileByIoFile(File(projectPath), true)
+        val projectVFile = VfsUtil.findFileByIoFile(File(projectPath), false)
         if (projectVFile != null) {
             VfsUtil.markDirtyAndRefresh(true, true, true, projectVFile)
         }
@@ -1611,7 +1689,7 @@ class CliInvoker @JvmOverloads constructor(
         val editorManager = FileEditorManager.getInstance(project)
         val localFs = LocalFileSystem.getInstance()
         ioFiles.forEach { file ->
-            val vFile = localFs.findFileByIoFile(file) ?: localFs.refreshAndFindFileByIoFile(file)
+            val vFile = localFs.findFileByIoFile(file)
             if (vFile != null && vFile.isValid) {
                 editorManager.openFile(vFile, true)
             }
