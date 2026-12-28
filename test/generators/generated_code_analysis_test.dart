@@ -500,6 +500,9 @@ class RxList<T> {
   int get length => value.length;
   bool get isEmpty => value.isEmpty;
   T operator [](int index) => value[index];
+  void operator []=(int index, T item) => value[index] = item;
+  int indexWhere(bool Function(T element) test, [int start = 0]) =>
+      value.indexWhere(test, start);
   void add(T item) => value.add(item);
   void removeWhere(bool Function(T element) test) => value.removeWhere(test);
 }
@@ -642,24 +645,20 @@ class GetBuilder<T extends GetxController> extends Widget {
 void main() {
   group('Gold standard generated code analysis', () {
     late Directory tempDir;
-    late String originalCwd;
 
     setUp(() {
-      originalCwd = Directory.current.path;
       tempDir = Directory.systemTemp.createTempSync('fcg_gold_analyze_');
-      Directory.current = tempDir;
       _writeStubPackages(tempDir.path);
     });
 
     tearDown(() {
-      Directory.current = originalCwd;
       if (tempDir.existsSync()) {
         tempDir.deleteSync(recursive: true);
       }
     });
 
     Future<void> createPubspec() async {
-      File('pubspec.yaml').writeAsStringSync('''
+      File(p.join(tempDir.path, 'pubspec.yaml')).writeAsStringSync('''
 name: sample_flutter_app
 version: 1.0.0
 publish_to: none
@@ -683,10 +682,13 @@ dependencies:
         () async {
       await createPubspec();
       final initRunner = CommandRunner<void>('fcg', 'test')
-        ..addCommand(InitProjectCommand());
+        ..addCommand(InitProjectCommand(workingDirectory: tempDir.path));
       await initRunner.run(['init', '--http=get']);
 
-      final engine = GeneratorEngine();
+      final engine = GeneratorEngine(
+        workingDirectory: tempDir.path,
+        logger: (_) {},
+      );
       final allCrud = ['list', 'get', 'add', 'update', 'delete'];
 
       // 1. Complex feature with nested map, primitive list, bool, date, int, double
@@ -777,12 +779,50 @@ dependencies:
       );
     }, timeout: const Timeout(Duration(minutes: 2)));
 
-    test('generated Dio core scaffolding passes dart analyze --fatal-warnings',
+    test('generated Dio project with update CRUD passes dart analyze',
         () async {
       await createPubspec();
       final initRunner = CommandRunner<void>('fcg', 'test')
-        ..addCommand(InitProjectCommand());
+        ..addCommand(InitProjectCommand(workingDirectory: tempDir.path));
       await initRunner.run(['init', '--http=dio']);
+
+      final engine = GeneratorEngine(
+        workingDirectory: tempDir.path,
+        logger: (_) {},
+      );
+      final allCrud = ['list', 'get', 'add', 'update', 'delete'];
+      final result = await engine.generate(
+        jsonOrPath: '''
+{
+  "id": 1,
+  "name": "Wireless Keyboard",
+  "tags": ["hardware", "usb"],
+  "scores": [5, 4],
+  "specs": {
+    "layout": "ANSI",
+    "wireless": true
+  }
+}
+''',
+        rootClass: 'Product',
+        feature: 'catalog',
+        crudMethods: allCrud,
+        options: GenerateOptions(crudMethods: allCrud),
+      );
+      expect(result.createdFiles, isNotEmpty);
+
+      final listCtrl = File(
+        p.join(
+          tempDir.path,
+          'lib',
+          'features',
+          'catalog',
+          'presentation',
+          'controllers',
+          'products_controller.dart',
+        ),
+      ).readAsStringSync();
+      expect(listCtrl, contains('Future<void> updateProduct(ProductEntity'));
 
       final pubGet = await Process.run(
         'dart',
@@ -799,7 +839,7 @@ dependencies:
       expect(
         analyze.exitCode,
         equals(0),
-        reason: 'Dio core scaffolding failed dart analyze:\n'
+        reason: 'Dio project failed dart analyze:\n'
             '${analyze.stdout}\n${analyze.stderr}',
       );
     }, timeout: const Timeout(Duration(minutes: 2)));

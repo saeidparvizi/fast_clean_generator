@@ -74,6 +74,51 @@ void main() {
         expect(
             updatedContent, contains('final AddTaskUseCase addTaskUseCase;'));
       });
+
+      test('should generate and merge update method in list controller',
+          () async {
+        final content = await ControllerGenerator.generateList(
+          className: className,
+          feature: feature,
+          projectName: projectName,
+          crudMethods: ['list', 'update'],
+          jsonSchema: jsonSchema,
+          controllerPath: controllerPath,
+        );
+
+        expect(content, contains('final UpdateTaskUseCase updateTaskUseCase;'));
+        expect(
+          content,
+          contains('Future<void> updateTask(TaskEntity task) async'),
+        );
+        expect(content, contains("updateTaskUseCase({'task': taskMap})"));
+        expect(content,
+            contains('tasks.indexWhere((item) => item.id == data.id)'));
+        expect(content, contains('tasks[index] = data;'));
+
+        // Incremental merge of update onto a list-only controller
+        final listOnly = await ControllerGenerator.generateList(
+          className: className,
+          feature: feature,
+          projectName: projectName,
+          crudMethods: ['list'],
+          jsonSchema: jsonSchema,
+          controllerPath: controllerPath,
+        );
+        File(controllerPath).writeAsStringSync(listOnly);
+
+        final merged = await ControllerGenerator.generateList(
+          className: className,
+          feature: feature,
+          projectName: projectName,
+          crudMethods: ['update'],
+          jsonSchema: jsonSchema,
+          controllerPath: controllerPath,
+        );
+        expect(merged, contains('Future<void> getTasks()'));
+        expect(merged, contains('Future<void> updateTask(TaskEntity task)'));
+        expect(merged, contains('required this.updateTaskUseCase'));
+      });
     });
   });
 }

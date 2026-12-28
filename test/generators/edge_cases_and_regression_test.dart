@@ -22,17 +22,16 @@ import 'package:test/test.dart';
 void main() {
   group('Regression & edge-case tests', () {
     late Directory tempDir;
-    late String originalCwd;
+
+    String pathInTemp(String relPath) => p.join(tempDir.path, relPath);
 
     setUp(() {
-      originalCwd = Directory.current.path;
       tempDir = Directory.systemTemp.createTempSync('fcg_regression_');
-      Directory.current = tempDir;
-      File('pubspec.yaml').writeAsStringSync('name: test_project\n');
+      File(pathInTemp('pubspec.yaml'))
+          .writeAsStringSync('name: test_project\n');
     });
 
     tearDown(() {
-      Directory.current = originalCwd;
       if (tempDir.existsSync()) {
         tempDir.deleteSync(recursive: true);
       }
@@ -86,11 +85,13 @@ void main() {
         feature: 'userProfile',
         projectName: 'test_project',
         crudMethods: ['list', 'get', 'add', 'update'],
+        workingDirectory: tempDir.path,
       );
       final appPages = generateFeatureAppPages(
         feature: 'userProfile',
         projectName: 'test_project',
         routesFilePath: routesPath,
+        workingDirectory: tempDir.path,
       );
       final listPage = generateListScreen(
         className: 'Category',
@@ -125,13 +126,16 @@ void main() {
         feature: 'userProfile',
         projectName: 'test_project',
         routesFilePath: routesPath,
+        workingDirectory: tempDir.path,
       );
       expect(appPages, contains('...user_profileRoutes,'));
     });
 
     test('app_pages updates single-line pages => [] and empty import files',
         () {
-      final appPagesPath = p.join('lib', 'core', 'routes', 'app_pages.dart');
+      final appPagesPath = pathInTemp(
+        p.join('lib', 'core', 'routes', 'app_pages.dart'),
+      );
       File(appPagesPath)
         ..createSync(recursive: true)
         ..writeAsStringSync(
@@ -140,7 +144,8 @@ void main() {
       final updated = generateFeatureAppPages(
         feature: 'auth',
         projectName: 'test_project',
-        routesFilePath: 'missing.dart',
+        routesFilePath: pathInTemp('missing.dart'),
+        workingDirectory: tempDir.path,
       );
       expect(
         updated,
@@ -190,10 +195,13 @@ void main() {
         feature: 'todo',
         className: 'Task',
         crudMethods: ['delete'],
+        workingDirectory: tempDir.path,
       );
       final repo = File(
-        p.join('lib', 'features', 'todo', 'domain', 'repositories',
-            'todo_repository.dart'),
+        pathInTemp(
+          p.join('lib', 'features', 'todo', 'domain', 'repositories',
+              'todo_repository.dart'),
+        ),
       ).readAsStringSync();
       expect(repo, isNot(contains('task_entity.dart')));
 
@@ -202,10 +210,13 @@ void main() {
         feature: 'todo',
         className: 'Task',
         crudMethods: ['list'],
+        workingDirectory: tempDir.path,
       );
       final repoImpl = File(
-        p.join('lib', 'features', 'todo', 'data', 'repositories',
-            'todo_repository_impl.dart'),
+        pathInTemp(
+          p.join('lib', 'features', 'todo', 'data', 'repositories',
+              'todo_repository_impl.dart'),
+        ),
       ).readAsStringSync();
       expect(repoImpl, isNot(contains("import 'dart:io';")));
       expect(repoImpl, isNot(contains('server_exception.dart')));
@@ -215,10 +226,13 @@ void main() {
         feature: 'todo',
         className: 'Task',
         crudMethods: ['delete'],
+        workingDirectory: tempDir.path,
       );
       final remote = File(
-        p.join('lib', 'features', 'todo', 'data', 'data_sources',
-            'todo_remote_data.dart'),
+        pathInTemp(
+          p.join('lib', 'features', 'todo', 'data', 'data_sources',
+              'todo_remote_data.dart'),
+        ),
       ).readAsStringSync();
       expect(remote, isNot(contains('server_exception.dart')));
       expect(remote, isNot(contains('task_model.dart')));
@@ -282,7 +296,10 @@ void main() {
     test(
         'GeneratorEngine gates delete dialog on generatePage and handles update',
         () async {
-      final engine = GeneratorEngine();
+      final engine = GeneratorEngine(
+        workingDirectory: tempDir.path,
+        logger: (_) {},
+      );
       await engine.generate(
         jsonOrPath: '{"id": 1, "name": "Test"}',
         rootClass: 'Item',
@@ -302,9 +319,12 @@ void main() {
         ),
       );
       expect(
-        File(p.join('lib', 'features', 'catalog', 'presentation', 'widgets',
-                'delete_item_dialog.dart'))
-            .existsSync(),
+        File(
+          pathInTemp(
+            p.join('lib', 'features', 'catalog', 'presentation', 'widgets',
+                'delete_item_dialog.dart'),
+          ),
+        ).existsSync(),
         isFalse,
       );
 
@@ -316,15 +336,21 @@ void main() {
         options: GenerateOptions(crudMethods: ['update']),
       );
       expect(
-        File(p.join('lib', 'features', 'updateOnly', 'presentation',
-                'controllers', 'items_controller.dart'))
-            .existsSync(),
+        File(
+          pathInTemp(
+            p.join('lib', 'features', 'updateOnly', 'presentation',
+                'controllers', 'items_controller.dart'),
+          ),
+        ).existsSync(),
         isTrue,
       );
       expect(
-        File(p.join('lib', 'features', 'updateOnly', 'presentation',
-                'controllers', 'item_controller.dart'))
-            .existsSync(),
+        File(
+          pathInTemp(
+            p.join('lib', 'features', 'updateOnly', 'presentation',
+                'controllers', 'item_controller.dart'),
+          ),
+        ).existsSync(),
         isTrue,
       );
     });
@@ -332,7 +358,8 @@ void main() {
     test(
         'InitProjectCommand does not confuse dev_dependencies with dependencies',
         () async {
-      File('pubspec.yaml').writeAsStringSync(
+      final pubspecFile = File(pathInTemp('pubspec.yaml'));
+      pubspecFile.writeAsStringSync(
         'name: yaml_test\n'
         'dependencies:\n'
         '  path: ^1.9.0\n'
@@ -341,10 +368,10 @@ void main() {
         '  get: ^4.6.6\n',
       );
       final runner = CommandRunner<void>('fcg', 'test')
-        ..addCommand(InitProjectCommand());
+        ..addCommand(InitProjectCommand(workingDirectory: tempDir.path));
       await runner.run(['init']);
 
-      final pubspec = File('pubspec.yaml').readAsStringSync();
+      final pubspec = pubspecFile.readAsStringSync();
       final depsSection = pubspec.split('dev_dependencies:').first;
       expect(depsSection, contains('  get:'));
       expect(depsSection, contains('  dartz:'));
@@ -352,10 +379,8 @@ void main() {
 
       // Re-running init should be idempotent (no duplicate deps).
       await runner.run(['init']);
-      final updatedDeps = File('pubspec.yaml')
-          .readAsStringSync()
-          .split('dev_dependencies:')
-          .first;
+      final updatedDeps =
+          pubspecFile.readAsStringSync().split('dev_dependencies:').first;
       expect(RegExp(r'\bget:').allMatches(updatedDeps).length, equals(1));
     });
   });
