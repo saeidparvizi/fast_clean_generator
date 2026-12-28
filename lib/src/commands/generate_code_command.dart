@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:args/command_runner.dart';
+import 'package:fast_clean_generator/src/blueprint/stack_config.dart';
 import 'package:fast_clean_generator/src/exceptions/generator_exception.dart';
 import 'package:fast_clean_generator/src/generate_code.dart';
 import 'package:fast_clean_generator/src/models/generate_options.dart';
@@ -68,6 +69,27 @@ class GenerateCodeCommand extends Command<void> {
       'components',
       abbr: 'o',
       help: 'Comma separated components or "all".',
+    );
+    argParser.addOption(
+      'state',
+      help:
+          'Override state management stack (defaults to fcg.yaml, pubspec.yaml inference, or getx).',
+      allowed: ['getx', 'bloc', 'riverpod'],
+    );
+    argParser.addOption(
+      'http',
+      help: 'Override HTTP client (dio, get, or get_connect).',
+      allowed: ['dio', 'get', 'get_connect'],
+    );
+    argParser.addOption(
+      'router',
+      help: 'Override routing library (getx or go_router).',
+      allowed: ['getx', 'go_router'],
+    );
+    argParser.addOption(
+      'bloc-style',
+      help: 'Override BLoC style when targeting bloc (bloc or cubit).',
+      allowed: ['bloc', 'cubit'],
     );
     argParser.addFlag(
       'headless',
@@ -326,6 +348,11 @@ class GenerateCodeCommand extends Command<void> {
         );
       }
 
+      final rawState = argResults?['state'] as String?;
+      final rawHttp = argResults?['http'] as String?;
+      final rawRouter = argResults?['router'] as String?;
+      final rawBlocStyle = argResults?['bloc-style'] as String?;
+
       final engine = GeneratorEngine(
         workingDirectory: _workingDirectory,
         logger: isJsonOutput ? (_) {} : (line) => _io.writeln(line),
@@ -337,6 +364,10 @@ class GenerateCodeCommand extends Command<void> {
         feature: featureName,
         crudMethods: crudMethods,
         options: options,
+        state: rawState != null ? StateType.parse(rawState) : null,
+        http: rawHttp != null ? HttpClientType.parse(rawHttp) : null,
+        router: rawRouter != null ? RouterType.parse(rawRouter) : null,
+        blocStyle: rawBlocStyle != null ? BlocStyle.parse(rawBlocStyle) : null,
       );
 
       if (isJsonOutput) {

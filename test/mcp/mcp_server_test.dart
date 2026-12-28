@@ -446,7 +446,10 @@ void main() {
       expect(aiSkills['installed'], isTrue);
       expect(aiSkills['allInstalled'], isFalse);
 
-      // Also verify api_provider.dart fallback detects GetConnect when pubspec omits it.
+      // Also verify api_provider.dart fallback detects GetConnect when fcg.yaml
+      // and pubspec dependencies omit it.
+      final fcgYaml = File(p.join(tempDir.path, 'fcg.yaml'));
+      if (fcgYaml.existsSync()) fcgYaml.deleteSync();
       File(p.join(tempDir.path, 'pubspec.yaml'))
           .writeAsStringSync('name: demo_app\n');
       File(
@@ -818,6 +821,97 @@ void main() {
       } finally {
         emptyDir.deleteSync(recursive: true);
       }
+    });
+
+    test('supports multi-stack inspection, init, generate, and AI skills',
+        () async {
+      // 1. Auto-detect flutter_bloc from pubspec.yaml without fcg.yaml
+      File(p.join(tempDir.path, 'pubspec.yaml')).writeAsStringSync(
+        'name: multi_app\ndependencies:\n  flutter_bloc: ^8.1.6\n  dio: ^5.4.1\n',
+      );
+      final inferredBloc = await executeMcpTool(
+        'fcg_inspect_project',
+        {'projectPath': tempDir.path},
+      );
+      expect(inferredBloc['stateManagement'], equals('bloc'));
+      expect(inferredBloc['router'], equals('go_router'));
+      expect(inferredBloc['di'], equals('get_it'));
+      expect(inferredBloc['blocStyle'], equals('bloc'));
+      expect(inferredBloc['configSource'], equals('inferred'));
+      expect(inferredBloc['hasFcgConfig'], isFalse);
+
+      // 2. Init Cubit project -> writes fcg.yaml & updates inspect metadata
+      final initCubit = await executeMcpTool('fcg_init_project', {
+        'projectPath': tempDir.path,
+        'state': 'bloc',
+        'blocStyle': 'cubit',
+      });
+      expect(initCubit['stateManagement'], equals('bloc'));
+      expect(initCubit['blocStyle'], equals('cubit'));
+      expect(initCubit['httpClient'], equals('dio'));
+      expect(initCubit['router'], equals('go_router'));
+      expect(initCubit['di'], equals('get_it'));
+
+      final inspectCubit = await executeMcpTool(
+        'fcg_inspect_project',
+        {'projectPath': tempDir.path},
+      );
+      expect(inspectCubit['hasFcgConfig'], isTrue);
+      expect(inspectCubit['configSource'], equals('fcg.yaml'));
+      expect(inspectCubit['blocStyle'], equals('cubit'));
+
+      // 3. Generate Cubit feature
+      final genCubit = await executeMcpTool('fcg_generate_feature', {
+        'projectPath': tempDir.path,
+        'featureName': 'notes',
+        'className': 'Note',
+        'jsonSchema': {'id': 1, 'title': 'Hi'},
+      });
+      expect(genCubit['stateManagement'], equals('bloc'));
+      expect(genCubit['blocStyle'], equals('cubit'));
+      expect(
+        genCubit['created'],
+        contains(
+          'lib/features/notes/presentation/cubit/note_cubit.dart',
+        ),
+      );
+
+      // 4. Override to Riverpod via MCP generate + stack-aware AI skills
+      final genRiverpod = await executeMcpTool('fcg_generate_feature', {
+        'projectPath': tempDir.path,
+        'featureName': 'tasks',
+        'className': 'Task',
+        'jsonSchema': {'id': 2, 'name': 'Do'},
+        'state': 'riverpod',
+      });
+      expect(genRiverpod['stateManagement'], equals('riverpod'));
+      expect(genRiverpod['di'], equals('riverpod'));
+      expect(genRiverpod['blocStyle'], isNull);
+      expect(
+        genRiverpod['created'],
+        contains(
+          'lib/features/tasks/presentation/notifiers/task_notifier.dart',
+        ),
+      );
+
+      final aiSkills = await executeMcpTool('fcg_setup_ai_skills', {
+        'projectPath': tempDir.path,
+        'state': 'riverpod',
+        'targets': ['skill'],
+      });
+      expect(aiSkills['stateManagement'], equals('riverpod'));
+      expect(
+        File(
+          p.join(
+            tempDir.path,
+            '.agents',
+            'skills',
+            'fast-clean-architecture',
+            'SKILL.md',
+          ),
+        ).readAsStringSync(),
+        contains('Riverpod (AsyncNotifier)'),
+      );
     });
   });
 }

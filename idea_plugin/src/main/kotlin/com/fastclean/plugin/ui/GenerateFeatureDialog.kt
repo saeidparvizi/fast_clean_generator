@@ -1,8 +1,12 @@
 package com.fastclean.plugin.ui
 
 import com.fastclean.plugin.generator.CliInvoker
+import com.fastclean.plugin.generator.ProjectStackDetector
+import com.fastclean.plugin.generator.StackSelection
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.project.guessProjectDir
+import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.ui.ValidationInfo
@@ -14,6 +18,7 @@ import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.awt.Insets
 import java.awt.event.ActionEvent
+import java.io.File
 import javax.swing.AbstractAction
 import javax.swing.Action
 import javax.swing.JCheckBox
@@ -27,6 +32,7 @@ class GenerateFeatureDialog(
 
     private val featureNameField = JBTextField()
     private val rootClassField = JBTextField()
+    private val stateCombo = ComboBox(StackSelection.values())
     private val jsonArea = JBTextArea(10, 50)
     private val statusLabel = JBLabel(" ")
 
@@ -65,9 +71,12 @@ class GenerateFeatureDialog(
             "entity" -> "Generate Domain Entity"
             "model" -> "Generate Data Model"
             "repository" -> "Generate Repository"
-            "controller" -> "Generate GetX Controller"
+            "controller" -> "Generate Controller / BLoC / Notifier"
             else -> "Generate New Clean Feature"
         }
+
+        val projectDir = project?.guessProjectDir()?.path?.let { File(it) }
+        stateCombo.selectedItem = ProjectStackDetector.detect(projectDir)
 
         // Adjust default selections based on mode
         if (mode != "all") {
@@ -126,12 +135,15 @@ class GenerateFeatureDialog(
         statusLabel.text = "Running dry-run preview..."
 
         val invoker = CliInvoker(activeProject)
+        val selection = getSelectedStack()
         invoker.previewFeatureAsync(
             featureName = getFeatureName(),
             rootClassName = getRootClassName(),
             jsonSchema = getJson(),
             crudMethods = getSelectedCrud(),
-            components = getSelectedComponents()
+            components = getSelectedComponents(),
+            state = selection.stateArg,
+            blocStyle = selection.blocStyleArg
         ) { outcome ->
             if (isDisposed || activeProject.isDisposed) return@previewFeatureAsync
             previewAction.isEnabled = true
@@ -179,12 +191,15 @@ class GenerateFeatureDialog(
 
     private fun copyCliCommand() {
         if (!validateForAction()) return
+        val selection = getSelectedStack()
         val command = CliInvoker.buildCopyableCliCommand(
             featureName = getFeatureName(),
             rootClassName = getRootClassName(),
             jsonSchema = getJson(),
             crudMethods = getSelectedCrud(),
             components = getSelectedComponents(),
+            state = selection.stateArg,
+            blocStyle = selection.blocStyleArg,
             dryRun = false,
             jsonOutput = true
         )
@@ -244,6 +259,12 @@ class GenerateFeatureDialog(
         gbc.gridx = 1
         panel.add(rootClassField, gbc)
 
+        // State Management
+        gbc.gridx = 0; gbc.gridy = row++
+        panel.add(JBLabel("State Management:"), gbc)
+        gbc.gridx = 1
+        panel.add(stateCombo, gbc)
+
         // CRUD Selection
         gbc.gridx = 0; gbc.gridy = row++
         panel.add(JBLabel("CRUD Methods:"), gbc)
@@ -300,6 +321,8 @@ class GenerateFeatureDialog(
     fun getFeatureName() = featureNameField.text.trim()
     fun getRootClassName() = rootClassField.text.trim()
     fun getJson() = jsonArea.text.trim()
+    fun getSelectedStack(): StackSelection =
+        stateCombo.selectedItem as? StackSelection ?: StackSelection.AUTO
 
     fun getSelectedCrud(): List<String> {
         val list = mutableListOf<String>()

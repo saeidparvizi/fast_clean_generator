@@ -17,6 +17,7 @@ Future<String> buildRemoteDataContent({
   required String className,
   List<String> crudMethods = const ['get', 'list', 'add', 'update', 'delete'],
   String? workingDirectory,
+  bool useGetFind = true,
 }) async {
   final pascalClass = toPascal(className);
   final pluralPascal = pluralize(pascalClass);
@@ -38,20 +39,31 @@ Future<String> buildRemoteDataContent({
       "import 'package:$projectName/features/$feature/data/models/${snakeClass}_model.dart';";
   final needsModelImport = crudMethods.any((m) => m.toLowerCase() != 'delete');
 
+  final getImport = useGetFind ? "import 'package:get/get.dart';\n" : '';
   final abstractClass = '''
-import 'package:get/get.dart';
-import 'package:$projectName/core/data/network/api_provider.dart';
+${getImport}import 'package:$projectName/core/data/network/api_provider.dart';
 import 'package:$projectName/core/helpers/api_helper.dart';
 
 abstract class ${pascalFeature}RemoteData {
 ''';
 
-  final implClassHeader = '''
+  final implClassHeader = useGetFind
+      ? '''
 class ${pascalFeature}RemoteDataImp implements ${pascalFeature}RemoteData {
   ${pascalFeature}RemoteDataImp();
 
   final ApiProvider apiProvider = Get.find<ApiProvider>();
   final ApiHelper apiHelper = Get.find<ApiHelper>();
+'''
+      : '''
+class ${pascalFeature}RemoteDataImp implements ${pascalFeature}RemoteData {
+  ${pascalFeature}RemoteDataImp({
+    required this.apiProvider,
+    required this.apiHelper,
+  });
+
+  final ApiProvider apiProvider;
+  final ApiHelper apiHelper;
 ''';
 
   final file = File(dataSourcePath);

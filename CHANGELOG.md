@@ -1,3 +1,40 @@
+## 2.0.0
+
+### Added
+- **Multi-Stack Clean Architecture Engine (`--state getx|bloc|riverpod`)**:
+  - **`getx` (default)**: 100% backward compatible with v1.x (`GetxController`, `Bindings`, `GetPage`, `GetConnect` or `Dio`).
+  - **`bloc` (`flutter_bloc` + `get_it` + `go_router`)**: Dart 3 `sealed class` Events and States extending `Equatable`, optional `--bloc-style cubit` lightweight Cubit mode, `BlocProvider`/`BlocConsumer` screens with exhaustive `switch (state)` rendering, idempotent `injection_container.dart` + `*_injection.dart` DI registration, and zero `package:get/` imports.
+  - **`riverpod` (`flutter_riverpod` + `go_router`)**: Zero-codegen `AsyncNotifier<List<Entity>>` with immutable `AsyncValue` transitions, pure `Provider` dependency graph (`core_providers.dart` + `*_providers.dart`), `FutureProvider.autoDispose.family` detail providers, `ConsumerWidget` screens, and zero `build_runner`, `package:get/`, or `package:get_it/` dependencies.
+- **Shared `GoRouterStrategy`**: Standalone `AppRoutes`, feature `List<RouteBase>` exports, and regex-safe incremental merging into `lib/core/routes/app_router.dart` shared by BLoC/Cubit and Riverpod.
+- **Unified Intermediate Representation (`FeatureBlueprint`) & Strategy Pattern**:
+  - Parsed once via `SchemaParser` into immutable `FieldBlueprint`, `ModelBlueprint`, and `FeatureBlueprint` models.
+  - Orchestrated through `StateManagementStrategy`, `RouterStrategy`, `HttpStrategy`, `StrategyRegistry`, `GeneratedFilePlan`, and `FilePlanExecutor`.
+  - Shared state-agnostic Domain (`Entity`, `UseCase`, `Repository`), Data (`Model`, `RepositoryImpl`, constructor-injected `RemoteDataImp` for non-GetX stacks), and pure-Flutter callback-based UI (`FormWidget`, `DeleteDialog`, `Utils`) generators.
+- **`fcg.yaml` Project Configuration & Auto-Detection**:
+  - Zero-dependency flat YAML reader/writer (`schema_version`, `state`, `http`, `router`, `di`, optional `bloc_style`).
+  - Deterministic resolution precedence: CLI flags > `fcg.yaml` > `pubspec.yaml` dependency inference (`flutter_bloc` -> `bloc`, `flutter_riverpod` -> `riverpod`, `get` -> `getx`) > GetX default.
+  - Strict cross-field validation (rejects `get_connect`, `router: getx`, or `di: getx` outside GetX).
+- **New CLI Flags**: Added `--state`, `--http` (`dio`, `get`, `get_connect`), `--router` (`getx`, `go_router`), and `--bloc-style` (`bloc`, `cubit`) across `fcg init` and `fcg generate`, plus `--state` on `fcg ai-init`.
+- **Stack-Aware `fcg ai-init` & `fcg mcp`**:
+  - `fcg_inspect_project` now returns `stateManagement`, `httpClient`, `router`, `di`, `blocStyle`, `configSource`, and `hasFcgConfig`.
+  - `fcg_init_project`, `fcg_generate_feature`, and `fcg_setup_ai_skills` accept optional `state`, `httpClient`, `router`, and `blocStyle` arguments.
+  - `SKILL.md`, Cursor `.mdc`, `AGENTS.md`, and Copilot instructions adapt automatically via `strategy.buildAiSkillGuidance()`.
+- **JetBrains / Android Studio Plugin v2.0.0**:
+  - Added `ProjectStackDetector` (`fcg.yaml` / `pubspec.yaml`) and auto-selected **State Management** dropdown in `GenerateFeatureDialog`.
+  - Added **Initialize Clean Architecture (`fcg init`)** IDE action with compatible HTTP client gating.
+  - Passed `--state` and `--bloc-style` safely with v2.0.0 CLI version gating and verified compatibility via IntelliJ Plugin Verifier against `IC-243.21565.193`.
+
+### Changed
+- Optimized `pubspec.yaml` `description` and `topics` (`clean-architecture`, `flutter`, `bloc`, `riverpod`, `code-generation`) for multi-stack discovery.
+- Public library barrel (`lib/fast_clean_generator.dart`) now also exports `StackConfig`, stack enums, and blueprint IR classes without removing any v1.x exports.
+
+### Fixed
+- Eliminated `package:get/` coupling from non-GetX `RemoteData`, `Utils`, `DeleteDialog`, and translation templates.
+- Fixed constructor-body regex matching in incremental BLoC/Cubit merges for `super(const Initial())` syntax.
+
+### Compatibility
+- **Zero breaking changes** for v1.x GetX projects: omitting `--state` without `fcg.yaml` or BLoC/Riverpod dependencies keeps GetX defaults intact.
+
 ## 1.5.0
 
 ### Added

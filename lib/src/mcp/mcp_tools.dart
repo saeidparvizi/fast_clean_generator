@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../blueprint/stack_config.dart';
 import '../commands/ai_init_command.dart';
 import '../commands/init_project_command.dart';
 import '../exceptions/generator_exception.dart';
@@ -46,7 +47,7 @@ List<Map<String, dynamic>> mcpToolDefinitions() => <Map<String, dynamic>>[
       <String, dynamic>{
         'name': 'fcg_inspect_project',
         'description':
-            'Inspects a Flutter project root: reads pubspec.yaml, detects package name and HTTP client (get vs dio), lists existing features in lib/features/, and checks whether AI skill files are installed.',
+            'Inspects a Flutter project root: reads fcg.yaml and pubspec.yaml, detects package name, stateManagement, httpClient, router, di, blocStyle, configSource, lists existing features in lib/features/, and checks AI skill installation status.',
         'inputSchema': <String, dynamic>{
           'type': 'object',
           'properties': <String, dynamic>{
@@ -63,7 +64,7 @@ List<Map<String, dynamic>> mcpToolDefinitions() => <Map<String, dynamic>>[
       <String, dynamic>{
         'name': 'fcg_init_project',
         'description':
-            'Initializes Clean Architecture core directories, networking layer (get or dio), GetMaterialApp main.dart, and pubspec.yaml dependencies in a Flutter project.',
+            'Initializes Clean Architecture core directories, fcg.yaml, networking layer, routing, DI, main.dart, and pubspec.yaml dependencies in a Flutter project.',
         'inputSchema': <String, dynamic>{
           'type': 'object',
           'properties': <String, dynamic>{
@@ -72,11 +73,30 @@ List<Map<String, dynamic>> mcpToolDefinitions() => <Map<String, dynamic>>[
               'description':
                   'Path to the Flutter project root directory containing pubspec.yaml.',
             },
+            'state': <String, dynamic>{
+              'type': 'string',
+              'enum': <String>['getx', 'bloc', 'riverpod'],
+              'default': 'getx',
+              'description':
+                  'State management stack to scaffold: "getx", "bloc", or "riverpod".',
+            },
             'httpClient': <String, dynamic>{
               'type': 'string',
-              'enum': <String>['get', 'dio'],
-              'default': 'get',
-              'description': 'HTTP client to scaffold: "get" or "dio".',
+              'enum': <String>['get', 'get_connect', 'dio'],
+              'description':
+                  'HTTP client to scaffold (defaults to "get" for getx and "dio" for bloc/riverpod).',
+            },
+            'router': <String, dynamic>{
+              'type': 'string',
+              'enum': <String>['getx', 'go_router'],
+              'description':
+                  'Routing library to scaffold (defaults to "getx" for getx and "go_router" for bloc/riverpod).',
+            },
+            'blocStyle': <String, dynamic>{
+              'type': 'string',
+              'enum': <String>['bloc', 'cubit'],
+              'description':
+                  'BLoC style when state is "bloc": "bloc" (sealed events) or "cubit".',
             },
             'dryRun': <String, dynamic>{
               'type': 'boolean',
@@ -134,6 +154,28 @@ List<Map<String, dynamic>> mcpToolDefinitions() => <Map<String, dynamic>>[
               'default': <String>['all'],
               'description': 'Components/layers to generate, or ["all"].',
             },
+            'state': <String, dynamic>{
+              'type': 'string',
+              'enum': <String>['getx', 'bloc', 'riverpod'],
+              'description':
+                  'Optional state management stack override (defaults to fcg.yaml / pubspec.yaml inference / getx).',
+            },
+            'httpClient': <String, dynamic>{
+              'type': 'string',
+              'enum': <String>['get', 'get_connect', 'dio'],
+              'description': 'Optional HTTP client override.',
+            },
+            'router': <String, dynamic>{
+              'type': 'string',
+              'enum': <String>['getx', 'go_router'],
+              'description': 'Optional router override.',
+            },
+            'blocStyle': <String, dynamic>{
+              'type': 'string',
+              'enum': <String>['bloc', 'cubit'],
+              'description':
+                  'Optional BLoC style override ("bloc" or "cubit").',
+            },
             'dryRun': <String, dynamic>{
               'type': 'boolean',
               'default': false,
@@ -175,6 +217,12 @@ List<Map<String, dynamic>> mcpToolDefinitions() => <Map<String, dynamic>>[
               },
               'default': <String>['all'],
               'description': 'Subset of AI instruction targets to install.',
+            },
+            'state': <String, dynamic>{
+              'type': 'string',
+              'enum': <String>['getx', 'bloc', 'riverpod'],
+              'description':
+                  'Optional stack override for generated AI guidance.',
             },
             'dryRun': <String, dynamic>{
               'type': 'boolean',
@@ -335,7 +383,11 @@ Future<Map<String, dynamic>> _inspectProject(Map<String, dynamic> args) async {
 
   final packageName = detectProjectName(workingDirectory: rootDir);
   final pubspecContent = await File(pubspecPath).readAsString();
-  final httpClient = _detectHttpClient(rootDir, pubspecContent);
+  final fcgConfig = readFcgConfig(rootDir);
+  final stack = StackConfig.resolve(workingDirectory: rootDir);
+  final httpClient = fcgConfig != null
+      ? fcgConfig.http.cliName
+      : _detectHttpClient(rootDir, pubspecContent);
 
   final corePath = assertPathInsideProject(rootDir, p.join('lib', 'core'));
   final coreInitialized = Directory(corePath).existsSync();
@@ -348,7 +400,15 @@ Future<Map<String, dynamic>> _inspectProject(Map<String, dynamic> args) async {
     'version': kGeneratorVersion,
     'projectPath': rootDir,
     'packageName': packageName,
+    'stateManagement': stack.state.wireName,
     'httpClient': httpClient,
+    'router': stack.router.wireName,
+    'di': stack.di.wireName,
+    'blocStyle': stack.state == StateType.bloc
+        ? stack.effectiveBlocStyle.wireName
+        : null,
+    'configSource': stack.source.wireName,
+    'hasFcgConfig': fcgConfig != null,
     'coreInitialized': coreInitialized,
     'features': features,
     'aiSkills': aiSkills,
@@ -356,7 +416,7 @@ Future<Map<String, dynamic>> _inspectProject(Map<String, dynamic> args) async {
 }
 
 String? _detectHttpClient(String rootDir, String pubspecContent) {
-  final deps = _parseDependenciesSection(pubspecContent);
+  final deps = parsePubspecDependencies(pubspecContent);
   if (deps.contains('dio')) {
     return 'dio';
   }
@@ -384,39 +444,6 @@ String? _detectHttpClient(String rootDir, String pubspecContent) {
   }
 
   return null;
-}
-
-Set<String> _parseDependenciesSection(String pubspecContent) {
-  final deps = <String>{};
-  bool inDependencies = false;
-  final depKeyPattern = RegExp(r'^([a-zA-Z0-9_]+)\s*:');
-
-  for (final raw in pubspecContent.split(RegExp(r'\r?\n'))) {
-    final trimmed = raw.trim();
-    final isTopLevel = raw.isNotEmpty &&
-        !raw.startsWith(' ') &&
-        !raw.startsWith('\t') &&
-        !trimmed.startsWith('#');
-
-    if (isTopLevel) {
-      inDependencies = RegExp(r'^dependencies:\s*(?:#.*)?$').hasMatch(raw);
-      continue;
-    }
-
-    if (inDependencies && trimmed.isNotEmpty && !trimmed.startsWith('#')) {
-      final indentMatch = raw.startsWith('  ') || raw.startsWith('\t');
-      if (!indentMatch) continue;
-      // Only inspect direct children under `dependencies:` (2 spaces or 1 tab).
-      final isNested = raw.startsWith('    ') || raw.startsWith('\t\t');
-      if (isNested) continue;
-      final match = depKeyPattern.firstMatch(trimmed);
-      if (match != null) {
-        deps.add(match.group(1)!);
-      }
-    }
-  }
-
-  return deps;
 }
 
 List<String> _listExistingFeatures(String rootDir) {
@@ -485,29 +512,54 @@ Future<Map<String, dynamic>> _inspectAiSkills(String rootDir) async {
 Future<Map<String, dynamic>> _initProject(Map<String, dynamic> args) async {
   _rejectUnexpectedKeys(
     args,
-    const {'projectPath', 'httpClient', 'dryRun'},
+    const {
+      'projectPath',
+      'state',
+      'httpClient',
+      'router',
+      'blocStyle',
+      'dryRun',
+    },
     'fcg_init_project',
   );
   final rootDir = resolveProjectRoot(_requireString(args, 'projectPath'));
+  final state = _optionalEnum(
+    args,
+    'state',
+    StateType.parse,
+  );
+  final effectiveState = state ?? StateType.getx;
   final rawHttp = args['httpClient'];
-  final String httpClient;
+  final HttpClientType httpType;
   if (rawHttp == null) {
-    httpClient = 'get';
-  } else if (rawHttp is String &&
-      (rawHttp.trim().toLowerCase() == 'get' ||
-          rawHttp.trim().toLowerCase() == 'dio')) {
-    httpClient = rawHttp.trim().toLowerCase();
+    httpType = effectiveState == StateType.getx
+        ? HttpClientType.getConnect
+        : HttpClientType.dio;
+  } else if (rawHttp is String) {
+    try {
+      httpType = HttpClientType.parse(rawHttp);
+    } on GeneratorException {
+      throw const McpToolException(
+        'invalid_argument',
+        'Argument "httpClient" must be "get", "get_connect", or "dio".',
+      );
+    }
   } else {
     throw const McpToolException(
       'invalid_argument',
-      'Argument "httpClient" must be "get" or "dio".',
+      'Argument "httpClient" must be "get", "get_connect", or "dio".',
     );
   }
+  final router = _optionalEnum(args, 'router', RouterType.parse);
+  final blocStyle = _optionalEnum(args, 'blocStyle', BlocStyle.parse);
   final dryRun = _optionalBool(args, 'dryRun');
 
   final outcome = await initializeFlutterProject(
     workingDirectory: rootDir,
-    httpLibrary: httpClient,
+    httpLibrary: httpType.cliName,
+    state: effectiveState,
+    router: router,
+    blocStyle: blocStyle,
     dryRun: dryRun,
     validatePath: (relPath) => assertPathInsideProject(rootDir, relPath),
   );
@@ -517,10 +569,38 @@ Future<Map<String, dynamic>> _initProject(Map<String, dynamic> args) async {
     'version': kGeneratorVersion,
     'projectPath': rootDir,
     'packageName': outcome.projectName,
+    'stateManagement': outcome.stack.state.wireName,
     'httpClient': outcome.httpLibrary,
+    'router': outcome.stack.router.wireName,
+    'di': outcome.stack.di.wireName,
+    'blocStyle': outcome.stack.state == StateType.bloc
+        ? outcome.stack.effectiveBlocStyle.wireName
+        : null,
     'addedDependencies': outcome.addedDependencies,
     ...outcome.result.toJson(),
   };
+}
+
+T? _optionalEnum<T>(
+  Map<String, dynamic> args,
+  String key,
+  T Function(String) parser,
+) {
+  if (!args.containsKey(key) || args[key] == null) {
+    return null;
+  }
+  final raw = args[key];
+  if (raw is! String || raw.trim().isEmpty) {
+    throw McpToolException(
+      'invalid_argument',
+      'Argument "$key" must be a non-empty string.',
+    );
+  }
+  try {
+    return parser(raw);
+  } on GeneratorException catch (e) {
+    throw McpToolException('invalid_argument', e.message);
+  }
 }
 
 Future<Map<String, dynamic>> _generateFeature(Map<String, dynamic> args) async {
@@ -533,6 +613,10 @@ Future<Map<String, dynamic>> _generateFeature(Map<String, dynamic> args) async {
       'jsonSchema',
       'crud',
       'components',
+      'state',
+      'httpClient',
+      'router',
+      'blocStyle',
       'dryRun',
       'force',
     },
@@ -604,10 +688,14 @@ Future<Map<String, dynamic>> _generateFeature(Map<String, dynamic> args) async {
     );
   }
 
+  final stateOverride = _optionalEnum(args, 'state', StateType.parse);
+  final httpOverride = _optionalEnum(args, 'httpClient', HttpClientType.parse);
+  final routerOverride = _optionalEnum(args, 'router', RouterType.parse);
+  final blocStyleOverride = _optionalEnum(args, 'blocStyle', BlocStyle.parse);
   final dryRun = _optionalBool(args, 'dryRun');
   final force = _optionalBool(args, 'force');
 
-  // Verify containment of pubspec.yaml, feature subtree, and route targets.
+  // Verify containment of pubspec.yaml, feature subtree, and route/DI targets.
   assertPathInsideProject(rootDir, 'pubspec.yaml');
   final featureDirRel = p.join('lib', 'features', featureName);
   assertPathInsideProject(rootDir, featureDirRel);
@@ -619,6 +707,22 @@ Future<Map<String, dynamic>> _generateFeature(Map<String, dynamic> args) async {
   assertPathInsideProject(
     rootDir,
     p.join('lib', 'core', 'routes', 'app_pages.dart'),
+  );
+  assertPathInsideProject(
+    rootDir,
+    p.join('lib', 'core', 'routes', 'app_router.dart'),
+  );
+  assertPathInsideProject(
+    rootDir,
+    p.join('lib', 'core', 'di', 'injection_container.dart'),
+  );
+
+  final effectiveStack = StackConfig.resolve(
+    workingDirectory: rootDir,
+    stateOverride: stateOverride,
+    httpOverride: httpOverride,
+    routerOverride: routerOverride,
+    blocStyleOverride: blocStyleOverride,
   );
 
   final all = components.contains('all');
@@ -653,6 +757,10 @@ Future<Map<String, dynamic>> _generateFeature(Map<String, dynamic> args) async {
     feature: featureName,
     crudMethods: crud,
     options: options,
+    state: stateOverride,
+    http: httpOverride,
+    router: routerOverride,
+    blocStyle: blocStyleOverride,
   );
 
   return <String, dynamic>{
@@ -661,6 +769,13 @@ Future<Map<String, dynamic>> _generateFeature(Map<String, dynamic> args) async {
     'projectPath': rootDir,
     'feature': featureName,
     'className': className,
+    'stateManagement': effectiveStack.state.wireName,
+    'httpClient': effectiveStack.http.cliName,
+    'router': effectiveStack.router.wireName,
+    'di': effectiveStack.di.wireName,
+    'blocStyle': effectiveStack.state == StateType.bloc
+        ? effectiveStack.effectiveBlocStyle.wireName
+        : null,
     ...result.toJson(),
   };
 }
@@ -689,7 +804,7 @@ void _assertSubtreeInsideProject(String rootDir, String relDir) {
 Future<Map<String, dynamic>> _setupAiSkills(Map<String, dynamic> args) async {
   _rejectUnexpectedKeys(
     args,
-    const {'projectPath', 'targets', 'dryRun', 'force'},
+    const {'projectPath', 'targets', 'state', 'dryRun', 'force'},
     'fcg_setup_ai_skills',
   );
   final rootDir = resolveProjectRoot(_requireString(args, 'projectPath'));
@@ -698,12 +813,18 @@ Future<Map<String, dynamic>> _setupAiSkills(Map<String, dynamic> args) async {
     'targets',
     defaultValue: const <String>['all'],
   );
+  final stateOverride = _optionalEnum(args, 'state', StateType.parse);
   final dryRun = _optionalBool(args, 'dryRun');
   final force = _optionalBool(args, 'force');
 
+  final effectiveStack = StackConfig.resolve(
+    workingDirectory: rootDir,
+    stateOverride: stateOverride,
+  );
   final result = await installAiSkills(
     workingDirectory: rootDir,
     targets: targets,
+    state: stateOverride,
     dryRun: dryRun,
     force: force,
     validatePath: (relPath) => assertPathInsideProject(rootDir, relPath),
@@ -714,6 +835,7 @@ Future<Map<String, dynamic>> _setupAiSkills(Map<String, dynamic> args) async {
     'version': kGeneratorVersion,
     'projectPath': rootDir,
     'targets': normalizeAiTargets(targets),
+    'stateManagement': effectiveStack.state.wireName,
     ...result.toJson(),
   };
 }

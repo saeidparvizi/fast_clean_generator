@@ -408,5 +408,88 @@ void main() {
         contains('Skipped (exists; pass --force to overwrite)'),
       );
     });
+
+    test('composes stack-aware AI templates for getx, bloc/cubit, and riverpod',
+        () async {
+      // BLoC + Cubit detected from fcg.yaml
+      File(p.join(tempDir.path, 'pubspec.yaml')).writeAsStringSync(
+        'name: bloc_demo\ndependencies:\n  flutter_bloc: ^8.1.6\n',
+      );
+      File(p.join(tempDir.path, 'fcg.yaml')).writeAsStringSync(
+        'schema_version: 2\nstate: bloc\nhttp: dio\nrouter: go_router\ndi: get_it\nbloc_style: cubit\n',
+      );
+
+      final ioBloc = _makeTestIo();
+      final runnerBloc = CommandRunner<void>('fcg', 'test')
+        ..addCommand(
+          AiInitCommand(workingDirectory: tempDir.path, io: ioBloc.io),
+        );
+      await runnerBloc.run(['ai-init', '--force']);
+      final skillBloc = File(
+        p.join(
+          tempDir.path,
+          '.agents',
+          'skills',
+          'fast-clean-architecture',
+          'SKILL.md',
+        ),
+      ).readAsStringSync();
+      expect(skillBloc, contains('BLoC (cubit)'));
+      expect(skillBloc, contains('sealed class'));
+      expect(skillBloc, contains('get_it'));
+      expect(skillBloc, contains('go_router'));
+
+      // Riverpod override via --state=riverpod
+      final ioRiverpod = _makeTestIo();
+      final runnerRiverpod = CommandRunner<void>('fcg', 'test')
+        ..addCommand(
+          AiInitCommand(workingDirectory: tempDir.path, io: ioRiverpod.io),
+        );
+      await runnerRiverpod.run(['ai-init', '--force', '--state=riverpod']);
+      final skillRiverpod = File(
+        p.join(
+          tempDir.path,
+          '.agents',
+          'skills',
+          'fast-clean-architecture',
+          'SKILL.md',
+        ),
+      ).readAsStringSync();
+      expect(skillRiverpod, contains('Riverpod (AsyncNotifier)'));
+      expect(skillRiverpod, contains('ref.watch'));
+      expect(skillRiverpod, contains('AsyncValue'));
+      final agentsRiverpod =
+          File(p.join(tempDir.path, 'AGENTS.md')).readAsStringSync();
+      expect(agentsRiverpod, contains('Riverpod (AsyncNotifier)'));
+      final cursorRiverpod = File(
+        p.join(
+          tempDir.path,
+          '.cursor',
+          'rules',
+          'fast-clean-architecture.mdc',
+        ),
+      ).readAsStringSync();
+      expect(cursorRiverpod, contains('Riverpod (AsyncNotifier)'));
+
+      // Explicit GetX override
+      final ioGetx = _makeTestIo();
+      final runnerGetx = CommandRunner<void>('fcg', 'test')
+        ..addCommand(
+          AiInitCommand(workingDirectory: tempDir.path, io: ioGetx.io),
+        );
+      await runnerGetx.run(['ai-init', '--force', '--state=getx']);
+      final skillGetx = File(
+        p.join(
+          tempDir.path,
+          '.agents',
+          'skills',
+          'fast-clean-architecture',
+          'SKILL.md',
+        ),
+      ).readAsStringSync();
+      expect(skillGetx, contains('GetX'));
+      expect(skillGetx, contains('Bindings'));
+      expect(skillGetx, contains('GetPage'));
+    });
   });
 }

@@ -627,4 +627,179 @@ class CliInvokerTest : BasePlatformTestCase() {
         assertEquals("Skip (1)", treeRoot.getChildAt(2).toString())
         assertEquals("Warnings (1)", treeRoot.getChildAt(3).toString())
     }
+
+    fun testMultiStackFlagsAndCopyableCommand() {
+        val invoker = CliInvoker(project)
+        val candidate = CliCandidate(executablePath = "/bin/fcg", displayName = "fcg")
+
+        val genCmd = invoker.buildCommandLine(
+            projectPath = "/test/project",
+            featureName = "catalog",
+            rootClassName = "Category",
+            jsonFilePath = "/tmp/cat.json",
+            crudMethods = listOf("list", "add"),
+            components = "all",
+            state = "bloc",
+            blocStyle = "cubit",
+            candidate = candidate,
+            dryRun = false,
+            force = false,
+            jsonOutput = true,
+            useJsonFileFlag = true
+        )
+        assertEquals(
+            listOf(
+                "generate",
+                "--headless",
+                "--feature=catalog",
+                "--class=Category",
+                "--state=bloc",
+                "--bloc-style=cubit",
+                "--crud=list,add",
+                "--json-file",
+                "/tmp/cat.json",
+                "--components=all",
+                "--json-output"
+            ),
+            genCmd.parametersList.list
+        )
+
+        val initBlocCmd = invoker.buildInitCommandLine(
+            projectPath = "/test/project",
+            state = "bloc",
+            blocStyle = "cubit",
+            httpClient = "dio",
+            candidate = candidate
+        )
+        assertEquals(
+            listOf("init", "--state=bloc", "--bloc-style=cubit", "--http=dio"),
+            initBlocCmd.parametersList.list
+        )
+
+        val initRiverpodCmd = invoker.buildInitCommandLine(
+            projectPath = "/test/project",
+            state = "riverpod",
+            blocStyle = "cubit", // ignored for non-bloc
+            httpClient = "dio",
+            candidate = candidate
+        )
+        assertEquals(
+            listOf("init", "--state=riverpod", "--http=dio"),
+            initRiverpodCmd.parametersList.list
+        )
+
+        val copyCmd = CliInvoker.buildCopyableCliCommand(
+            featureName = "catalog",
+            rootClassName = "Category",
+            jsonSchema = "{\"id\": 1}",
+            crudMethods = listOf("list"),
+            state = "bloc",
+            blocStyle = "cubit",
+            windows = false
+        )
+        assertTrue(copyCmd.contains("--state=bloc --bloc-style=cubit"))
+    }
+
+    fun testProjectStackDetectorPrecedenceAndDevDepsSafety() = withTempDir { tempDir ->
+        assertEquals(StackSelection.AUTO, ProjectStackDetector.detect(tempDir.toFile()))
+
+        // dev_dependencies must NOT trigger inference
+        tempDir.resolve("pubspec.yaml").toFile().writeText(
+            """
+            name: demo
+            dependencies:
+              flutter:
+                sdk: flutter
+            dev_dependencies:
+              flutter_bloc: ^8.1.6
+              flutter_riverpod: ^2.5.1
+            """.trimIndent()
+        )
+        assertEquals(StackSelection.AUTO, ProjectStackDetector.detect(tempDir.toFile()))
+
+        // dependencies inference
+        tempDir.resolve("pubspec.yaml").toFile().writeText(
+            """
+            name: demo
+            dependencies:
+              flutter_riverpod: ^2.5.1
+            """.trimIndent()
+        )
+        assertEquals(StackSelection.RIVERPOD, ProjectStackDetector.detect(tempDir.toFile()))
+
+        // fcg.yaml overrides pubspec.yaml (with comments & quotes)
+        tempDir.resolve("fcg.yaml").toFile().writeText(
+            """
+            # project config
+            schema_version: 2 # inline
+            state: "bloc"
+            bloc_style: 'cubit'
+            http: dio
+            """.trimIndent()
+        )
+        assertEquals(StackSelection.CUBIT, ProjectStackDetector.detect(tempDir.toFile()))
+    }
+
+    fun testMultiStackVersionGatingAndExecuteInit() = withTempDir { tempDir ->
+        val candidate = CliCandidate("/bin/fcg", displayName = "fcg")
+
+        assertFalse(CliInvoker.supportsMultiStackCli("1.5.0"))
+        assertTrue(CliInvoker.supportsMultiStackCli("2.0.0"))
+        assertTrue(CliInvoker.supportsMultiStackCli("2.1.0"))
+
+        val oldInvoker = CliInvoker(
+            project = project,
+            processRunner = { cmd, _ ->
+                if (cmd.parametersList.list == listOf("--version")) {
+                    successResult(stdout = "fast_clean_generator v1.5.0")
+                } else {
+                    throw AssertionError("Should not invoke init for non-getx on CLI v1.5.0")
+                }
+            }
+        )
+        val gatedInit = oldInvoker.executeInit(
+            projectPath = tempDir.toString(),
+            state = "riverpod",
+            httpClient = "dio",
+            candidates = listOf(candidate)
+        )
+        assertTrue(gatedInit.requiresUpgrade)
+        assertFalse(gatedInit.isSuccess)
+
+        val gatedGen = oldInvoker.executeGenerate(
+            projectPath = tempDir.toString(),
+            featureName = "todo",
+            rootClassName = "Task",
+            jsonSchema = "{}",
+            crudMethods = listOf("list"),
+            state = "bloc",
+            candidates = listOf(candidate)
+        )
+        assertTrue(gatedGen.requiresUpgrade)
+
+        val capturedArgs = mutableListOf<List<String>>()
+        val v2Invoker = CliInvoker(
+            project = project,
+            processRunner = { cmd, _ ->
+                if (cmd.parametersList.list == listOf("--version")) {
+                    successResult(stdout = "fast_clean_generator v2.0.0")
+                } else {
+                    capturedArgs.add(cmd.parametersList.list)
+                    successResult(stdout = "initialized")
+                }
+            }
+        )
+        val okInit = v2Invoker.executeInit(
+            projectPath = tempDir.toString(),
+            state = "bloc",
+            blocStyle = "cubit",
+            httpClient = "dio",
+            candidates = listOf(candidate)
+        )
+        assertTrue(okInit.isSuccess)
+        assertEquals(
+            listOf("init", "--state=bloc", "--bloc-style=cubit", "--http=dio"),
+            capturedArgs.single()
+        )
+    }
 }
