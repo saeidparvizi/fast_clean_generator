@@ -1,11 +1,15 @@
 import 'dart:io';
+
 import 'package:args/command_runner.dart';
+import 'package:path/path.dart' as p;
+
+import '../generators/core_generators.dart';
 import '../helpers/file_helpers.dart';
 import '../helpers/project_helpers.dart';
 import '../helpers/terminal_style.dart';
-import '../generators/core_generators.dart';
 
-class InitProjectCommand extends Command {
+/// Initializes an existing Flutter project with Clean Architecture scaffolding.
+class InitProjectCommand extends Command<void> {
   @override
   String get name => 'init';
 
@@ -13,6 +17,7 @@ class InitProjectCommand extends Command {
   String get description =>
       'Initializes a new Flutter project with Clean Architecture structure and core files.';
 
+  /// Creates an [InitProjectCommand] and registers its CLI options.
   InitProjectCommand() {
     argParser.addOption(
       'http',
@@ -26,14 +31,16 @@ class InitProjectCommand extends Command {
   @override
   Future<void> run() async {
     print(
-        TerminalStyle.bold('🚀 Initializing Clean Architecture Structure...'));
+      TerminalStyle.bold('🚀 Initializing Clean Architecture Structure...'),
+    );
 
     final projectName = detectProjectName();
     print(TerminalStyle.info('Project Name: $projectName'));
 
     final httpLibrary = argResults?['http'] as String? ?? 'get';
     print(
-        TerminalStyle.info('Networking Library: ${httpLibrary.toUpperCase()}'));
+      TerminalStyle.info('Networking Library: ${httpLibrary.toUpperCase()}'),
+    );
 
     // 1. Create Core Directories
     _createDirectories();
@@ -46,22 +53,25 @@ class InitProjectCommand extends Command {
 
     print(TerminalStyle.success('\n✅ Project initialized successfully!'));
     print(TerminalStyle.info('Run "flutter pub get" to install dependencies.'));
-    print(TerminalStyle.info(
-        'Then you can start generating features using "fcg generate"'));
+    print(
+      TerminalStyle.info(
+        'Then you can start generating features using "fcg generate"',
+      ),
+    );
   }
 
   void _createDirectories() {
     final dirs = [
-      'lib/core/data/network',
-      'lib/core/exceptions',
-      'lib/core/helpers',
-      'lib/core/routes',
-      'lib/core/use_case',
-      'lib/core/utils',
-      'lib/core/widgets',
-      'lib/core/theme',
-      'lib/core/translations',
-      'lib/features',
+      p.join('lib', 'core', 'data', 'network'),
+      p.join('lib', 'core', 'exceptions'),
+      p.join('lib', 'core', 'helpers'),
+      p.join('lib', 'core', 'routes'),
+      p.join('lib', 'core', 'use_case'),
+      p.join('lib', 'core', 'utils'),
+      p.join('lib', 'core', 'widgets'),
+      p.join('lib', 'core', 'theme'),
+      p.join('lib', 'core', 'translations'),
+      p.join('lib', 'features'),
     ];
 
     print(TerminalStyle.info('\n📂 Creating Directories...'));
@@ -75,47 +85,63 @@ class InitProjectCommand extends Command {
     print(TerminalStyle.info('\n📄 Generating Core Files...'));
 
     final files = {
-      'lib/core/exceptions/failure.dart': CoreGenerator.generateFailure(),
-      'lib/core/exceptions/server_exception.dart':
+      p.join('lib', 'core', 'exceptions', 'failure.dart'):
+          CoreGenerator.generateFailure(),
+      p.join('lib', 'core', 'exceptions', 'server_exception.dart'):
           CoreGenerator.generateServerException(),
-      'lib/core/use_case/base_use_case.dart': CoreGenerator.generateUseCase(),
-      'lib/core/utils/repository_executor.dart':
+      p.join('lib', 'core', 'use_case', 'base_use_case.dart'):
+          CoreGenerator.generateUseCase(),
+      p.join('lib', 'core', 'utils', 'repository_executor.dart'):
           CoreGenerator.generateRepositoryExecutor(),
-      'lib/core/utils/utils.dart': CoreGenerator.generateUtils(),
-      'lib/core/data/network/api_provider.dart': httpLibrary == 'dio'
-          ? CoreGenerator.generateDioProvider()
-          : CoreGenerator.generateApiProvider(),
-      'lib/core/helpers/api_helper.dart': httpLibrary == 'dio'
+      p.join('lib', 'core', 'utils', 'utils.dart'):
+          CoreGenerator.generateUtils(),
+      p.join('lib', 'core', 'data', 'network', 'api_provider.dart'):
+          httpLibrary == 'dio'
+              ? CoreGenerator.generateDioProvider()
+              : CoreGenerator.generateApiProvider(),
+      p.join('lib', 'core', 'helpers', 'api_helper.dart'): httpLibrary == 'dio'
           ? CoreGenerator.generateDioHelper()
           : CoreGenerator.generateApiHelper(),
-      'lib/core/routes/app_routes.dart':
+      p.join('lib', 'core', 'routes', 'app_routes.dart'):
           CoreGenerator.generateInitialAppRoutes(),
-      'lib/core/routes/app_pages.dart': CoreGenerator.generateInitialAppPages(),
-      'lib/core/widgets/input.dart': CoreGenerator.generateAppInput(),
-      'lib/core/widgets/appbar.dart': CoreGenerator.generateAppAppbar(),
-      'lib/core/theme/app_colors.dart': CoreGenerator.generateAppColors(),
-      'lib/core/theme/app_theme.dart': CoreGenerator.generateAppTheme(),
-      'lib/core/translations/app_translations.dart':
+      p.join('lib', 'core', 'routes', 'app_pages.dart'):
+          CoreGenerator.generateInitialAppPages(),
+      p.join('lib', 'core', 'widgets', 'input.dart'):
+          CoreGenerator.generateAppInput(),
+      p.join('lib', 'core', 'widgets', 'appbar.dart'):
+          CoreGenerator.generateAppAppbar(),
+      p.join('lib', 'core', 'theme', 'app_colors.dart'):
+          CoreGenerator.generateAppColors(),
+      p.join('lib', 'core', 'theme', 'app_theme.dart'):
+          CoreGenerator.generateAppTheme(),
+      p.join('lib', 'core', 'translations', 'app_translations.dart'):
           CoreGenerator.generateAppTranslations(),
-      'lib/core/translations/en_us.dart': CoreGenerator.generateEnUs(),
+      p.join('lib', 'core', 'translations', 'en_us.dart'):
+          CoreGenerator.generateEnUs(),
     };
 
     for (final entry in files.entries) {
       final file = File(entry.key);
       if (file.existsSync()) {
-        print(TerminalStyle.warning(
-            '  ⚠ Skipped (Already exists): ${entry.key}'));
+        print(
+          TerminalStyle.warning(
+            '  ⚠ Skipped (Already exists): ${entry.key}',
+          ),
+        );
         continue;
       }
       await writeFile(entry.key, entry.value);
       print(TerminalStyle.success('  ✓ Generated: ${entry.key}'));
     }
 
-    // Special handling for main.dart (we want to overwrite the default Flutter main.dart)
-    final mainDartPath = 'lib/main.dart';
+    // Special handling for main.dart (overwrite default Flutter counter app)
+    final mainDartPath = p.join('lib', 'main.dart');
     await writeFile(mainDartPath, CoreGenerator.generateMainDart());
-    print(TerminalStyle.success(
-        '  ✓ Updated: $mainDartPath (Set up GetMaterialApp)'));
+    print(
+      TerminalStyle.success(
+        '  ✓ Updated: $mainDartPath (Set up GetMaterialApp)',
+      ),
+    );
   }
 
   Future<void> _updatePubspec(String httpLibrary) async {
@@ -123,7 +149,8 @@ class InitProjectCommand extends Command {
 
     final file = File('pubspec.yaml');
     if (!file.existsSync()) {
-      print(TerminalStyle.error('✕ pubspec.yaml not found!'));
+      stderr.writeln(TerminalStyle.error('✕ pubspec.yaml not found!'));
+      exitCode = 1;
       return;
     }
 
@@ -136,17 +163,34 @@ class InitProjectCommand extends Command {
     };
 
     int dependenciesLineIndex = -1;
+    bool inDependenciesSection = false;
     final existingDeps = <String>{};
 
     for (int i = 0; i < lines.length; i++) {
-      final line = lines[i].trim();
-      if (line == 'dependencies:') {
-        dependenciesLineIndex = i;
+      final raw = lines[i];
+      final trimmed = raw.trim();
+      final isTopLevelKey = raw.isNotEmpty &&
+          !raw.startsWith(' ') &&
+          !raw.startsWith('\t') &&
+          !trimmed.startsWith('#');
+
+      if (isTopLevelKey) {
+        if (RegExp(r'^dependencies:\s*(?:#.*)?$').hasMatch(raw)) {
+          dependenciesLineIndex = i;
+          inDependenciesSection = true;
+        } else {
+          inDependenciesSection = false;
+        }
+        continue;
       }
-      // Simple check to see if dependency already exists
-      for (final dep in dependenciesToAdd.keys) {
-        if (line.startsWith('$dep:')) {
-          existingDeps.add(dep);
+
+      if (inDependenciesSection &&
+          trimmed.isNotEmpty &&
+          !trimmed.startsWith('#')) {
+        for (final dep in dependenciesToAdd.keys) {
+          if (RegExp('^${RegExp.escape(dep)}\\s*:').hasMatch(trimmed)) {
+            existingDeps.add(dep);
+          }
         }
       }
     }
@@ -160,8 +204,10 @@ class InitProjectCommand extends Command {
     int insertOffset = 1;
     for (final entry in dependenciesToAdd.entries) {
       if (!existingDeps.contains(entry.key)) {
-        lines.insert(dependenciesLineIndex + insertOffset,
-            '  ${entry.key}: ${entry.value}');
+        lines.insert(
+          dependenciesLineIndex + insertOffset,
+          '  ${entry.key}: ${entry.value}',
+        );
         print('  + Added dependency: ${entry.key}');
         changed = true;
         insertOffset++;
@@ -169,7 +215,7 @@ class InitProjectCommand extends Command {
     }
 
     if (changed) {
-      await file.writeAsString(lines.join('\n'));
+      await file.writeAsString('${lines.join('\n')}\n');
       print(TerminalStyle.success('  ✓ pubspec.yaml updated.'));
     } else {
       print('  ℹ️ Dependencies already exist.');
