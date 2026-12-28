@@ -116,5 +116,39 @@ void main() {
         throwsA(isA<JsonSchemaException>()),
       );
     });
+
+    test('loadJsonFile reads UTF-8 relative and absolute files strictly',
+        () async {
+      final subDir = Directory(p.join(tempDir.path, 'tool'))..createSync();
+      File(p.join(subDir.path, 'unicode.json')).writeAsStringSync(
+        '{"title": "سلام دنیا", "quote": "it\'s \\"quoted\\""}',
+      );
+
+      final relResult = await loadJsonFile(
+        p.join('tool', 'unicode.json'),
+        workingDirectory: tempDir.path,
+      );
+      expect(relResult['title'], equals('سلام دنیا'));
+      expect(relResult['quote'], equals('it\'s "quoted"'));
+
+      final absResult = await loadJsonFile(p.join(subDir.path, 'unicode.json'));
+      expect(absResult['title'], equals('سلام دنیا'));
+
+      await expectLater(
+        () => loadJsonFile('   ', workingDirectory: tempDir.path),
+        throwsA(isA<JsonSchemaException>()),
+      );
+      await expectLater(
+        () => loadJsonFile('{"id": 1}', workingDirectory: tempDir.path),
+        throwsA(isA<JsonSchemaException>()),
+      );
+      await expectLater(
+        () => loadJsonFile(
+          p.join('tool', 'missing.json'),
+          workingDirectory: tempDir.path,
+        ),
+        throwsA(isA<JsonSchemaException>()),
+      );
+    });
   });
 }

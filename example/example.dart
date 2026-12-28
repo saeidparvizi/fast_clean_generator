@@ -3,17 +3,16 @@ import 'dart:io';
 import 'package:fast_clean_generator/fast_clean_generator.dart';
 import 'package:path/path.dart' as p;
 
-/// Demonstrates programmatic usage of [GeneratorEngine] inside an isolated
-/// temporary project directory.
+/// Demonstrates programmatic usage of [GeneratorEngine] (including dry-run
+/// preview and [GenerationResult] inspection) inside an isolated temporary
+/// project directory.
 Future<void> main() async {
-  final originalDir = Directory.current;
   final tempDir = Directory.systemTemp.createTempSync('fcg_example_');
 
   try {
-    Directory.current = tempDir;
-
     // Minimal pubspec.yaml required by GeneratorEngine.
-    File('pubspec.yaml').writeAsStringSync('name: my_flutter_app\n');
+    File(p.join(tempDir.path, 'pubspec.yaml'))
+        .writeAsStringSync('name: my_flutter_app\n');
 
     const schemaJson = '''
 {
@@ -30,32 +29,38 @@ Future<void> main() async {
 }
 ''';
 
-    final engine = GeneratorEngine();
-    await engine.generate(
+    final engine = GeneratorEngine(workingDirectory: tempDir.path);
+    const crud = ['list', 'get', 'add', 'update', 'delete'];
+
+    // 1. Preview planned changes without touching disk.
+    final preview = await engine.generate(
       jsonOrPath: schemaJson,
       rootClass: 'Todo',
       feature: 'todo',
-      crudMethods: const ['list', 'get', 'add', 'update', 'delete'],
-      options: GenerateOptions(
-        crudMethods: const ['list', 'get', 'add', 'update', 'delete'],
-      ),
+      crudMethods: crud,
+      options: GenerateOptions(crudMethods: crud, dryRun: true),
+    );
+    stdout.writeln(
+      'Dry-run would create ${preview.createdFiles.length} files.',
     );
 
-    final entityPath = p.join(
-      tempDir.path,
-      'lib',
-      'features',
-      'todo',
-      'domain',
-      'entities',
-      'todo_entity.dart',
+    // 2. Generate files and inspect the structured GenerationResult.
+    final result = await engine.generate(
+      jsonOrPath: schemaJson,
+      rootClass: 'Todo',
+      feature: 'todo',
+      crudMethods: crud,
+      options: GenerateOptions(crudMethods: crud),
     );
-    stdout.writeln('Generated entity exists: ${File(entityPath).existsSync()}');
+
+    stdout.writeln('Created: ${result.createdFiles.length} files');
+    stdout.writeln('Updated: ${result.updatedFiles.length} files');
+    stdout.writeln('Skipped: ${result.skippedFiles.length} files');
+    stdout.writeln('Warnings: ${result.warnings.length}');
   } on GeneratorException catch (e) {
     stderr.writeln('Generation error: $e');
     exitCode = 1;
   } finally {
-    Directory.current = originalDir;
     if (tempDir.existsSync()) {
       tempDir.deleteSync(recursive: true);
     }

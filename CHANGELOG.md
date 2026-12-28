@@ -1,3 +1,51 @@
+## 1.5.0
+
+### Added
+- **Built-in Zero-Dependency MCP Stdio Server (`fcg mcp`)**: Implements standard Model Context Protocol JSON-RPC 2.0 over newline-delimited `stdio` using only Dart core libraries (`dart:convert`, `dart:io`) and existing generator code — no heavy third-party dependencies.
+  - Supports `initialize` (negotiates MCP protocol version, returns `serverInfo: { name: "fast_clean_generator", version: "1.5.0" }`, `capabilities: { tools: {} }`), silent `notifications/initialized`, `ping`, `tools/list` (strict JSON Schemas with `additionalProperties: false`), and `tools/call` (returns MCP `content` + `isError`).
+  - Strictly isolates `stdout` to JSON-RPC 2.0 frames (zero banners, logs, or ANSI codes); routes all diagnostics to `stderr`.
+  - Handles malformed JSON (`-32700`), invalid UTF-8 lines (`-32700`), invalid requests (`-32600`), unknown methods (`-32601`), and invalid params / unknown tools (`-32602`) without crashing the server loop.
+  - Exposes 4 deterministic tools with lexical and symlink path-traversal protection:
+    - `fcg_inspect_project`: Reads `pubspec.yaml`, detects package name and HTTP client (`get` vs `dio`), lists existing `lib/features/`, and reports installed AI skill/rule status.
+    - `fcg_init_project`: Scaffolds Clean Architecture core files, networking (`get` | `dio`), `lib/main.dart`, and `pubspec.yaml` dependencies (supports `dryRun`).
+    - `fcg_generate_feature`: Generates or incrementally merges feature layers from a JSON schema object (supports `crud`, `components`, `dryRun`, `force`) and returns exact created/updated/skipped POSIX paths.
+    - `fcg_setup_ai_skills`: Installs or updates AI skill and rule files (`targets`, `dryRun`, `force`).
+- **AI Agent MCP & Skill Documentation**: Added a "Use with AI Agents (MCP + Agent Skills)" section in `README.md` with copy-pasteable MCP JSON configs for Antigravity, Cursor, Claude Code, and Windsurf.
+- **JetBrains / Android Studio Plugin Sync (`v1.5.0`)**: Upgraded `idea_plugin/` to use safe `GeneralCommandLine` invocations, UTF-8 temp `--json-file` schemas with guaranteed cleanup, `--json-output` parsing, `--version` gating, Dry-Run Preview tree dialog, Copy CLI Command button, and one-click `Setup AI Agent Skill & Rules (fcg ai-init)` action.
+- **JetBrains Plugin CI**: Added `.github/workflows/plugin.yml` to run `./gradlew test` and `./gradlew buildPlugin` and upload the distribution ZIP on `idea_plugin/**` changes.
+
+### Improved
+- Updated `fcg ai-init` templates (`SKILL.md`, Cursor `.mdc`, `AGENTS.md`, Copilot instructions) to reference both the built-in `fcg mcp` tools and the headless `fcg generate --headless --json-output` workflow.
+- Refactored `InitProjectCommand` (`initializeFlutterProject`) and `AiInitCommand` (`installAiSkills`) to share reusable, `dryRun`-capable, stdout-silent execution helpers between CLI commands and MCP tools.
+- Added protocol unit tests (`test/mcp/mcp_server_test.dart`) and real subprocess E2E tests (`test/mcp/mcp_e2e_test.dart`) asserting every emitted `stdout` line is strictly valid JSON-RPC 2.0.
+
+## 1.4.0
+
+### Added
+- **AI-Native `fcg ai-init` Command**: Installs concise, idempotent agent skills and rules for Antigravity, Claude Code, Cursor, Codex, Gemini CLI, and GitHub Copilot:
+  - `.agents/skills/fast-clean-architecture/SKILL.md` (`skill` target, valid Agent Skills YAML frontmatter)
+  - `.cursor/rules/fast-clean-architecture.mdc` (`cursor` target, valid Cursor MDC frontmatter)
+  - `AGENTS.md` (`agents` target, marker-guarded section preserving existing user instructions)
+  - `.github/copilot-instructions.md` (`copilot` target, marker-guarded section preserving existing user instructions)
+  - Supports `--target` (comma-separated: `all`, `skill`, `cursor`, `copilot`, `agents`), `--dry-run`, `--force`, and `--json-output`.
+- **AI-Native Flags on `fcg generate`**:
+  - `--dry-run`: Runs full validation, schema parsing, and planning without writing or modifying any file on disk.
+  - `--force`: Controls explicit overwrite behavior for existing non-incremental files (entities, models, use cases, pages, dialogs, forms). When `false`, existing non-incremental files are skipped safely with a warning while incremental files continue to merge.
+  - `--json-file <path>`: Reads the JSON schema strictly from a UTF-8 file path (mutually exclusive with `--json`).
+  - `--json-output`: Emits a single strictly valid JSON object to `stdout` (zero ANSI color codes or banner noise) on both success and error paths (`ok`, `version`, `command`, `dryRun`, `feature`, `className`, `created`, `updated`, `skipped`, `warnings`, `error`).
+- **Structured `GenerationResult` API**: `GeneratorEngine.generate(...)` now returns a `GenerationResult` containing exact relative POSIX paths for `createdFiles`, `updatedFiles`, `skippedFiles`, plus `warnings` and `dryRun`.
+- **Injectable `workingDirectory` and `CliIO`**: `GeneratorEngine`, `GenerateCodeCommand`, `InitProjectCommand`, `CreateProjectCommand`, `AiInitCommand`, `detectProjectName`, `loadJson`, `loadJsonFile`, `buildRepositoryContent`, `buildRepositoryImplContent`, `buildRemoteDataContent`, `generateAppRoutes`, and `generateFeatureAppPages` accept optional `workingDirectory` and I/O callbacks for isolated, deterministic execution.
+
+### Fixed
+- **List Controller `update` Method**: Generated plural list controllers now emit `update<Model>(<Model>Entity <model>)` when `update` CRUD is selected, matching the already-injected `update<Model>UseCase` constructor parameter and updating the matching item inside the `RxList`.
+- **Strict-Casts Compliance in `fromJsonList`**: Generated `fromJsonList` helpers now cast each item with `as Map<String, dynamic>`.
+- **Interactive Component Selection**: Answering `a` (`all`) during interactive component prompts now keeps any earlier `n` skips instead of silently flipping them back to `true`, matching the printed message (`Generating all remaining components.`).
+
+### Improved
+- Removed the serial `dart_test.yaml` (`concurrency: 1`) workaround after eliminating global `Directory.current` and `exitCode` mutations across the entire test suite; verified parallel execution reliably across consecutive runs.
+- Expanded GitHub Actions CI to a cross-platform OS matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`), running `dart doc --dry-run` and `dart pub publish --dry-run` on `ubuntu-latest`.
+- Added comprehensive unit, interactive `stdin`, `ai-init`, `--dry-run`, `--force`, `--json-file`, `--json-output`, Dio `update` CRUD offline `dart analyze`, and CLI subprocess E2E tests.
+
 ## 1.3.0
 
 ### Added

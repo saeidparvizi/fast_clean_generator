@@ -12,4 +12,4 @@ idea_plugin/
 *.freezed.dart
 .DS_Store
 GEMINI.md
-dart_test.yaml
+MARATHON_HANDOFF.md

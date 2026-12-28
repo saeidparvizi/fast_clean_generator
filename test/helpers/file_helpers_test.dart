@@ -80,5 +80,17 @@ void main() {
         equals("import 'dart:io';\nclass Bare {}\n"),
       );
     });
+
+    test('toPosixPath normalizes separators to forward slashes', () {
+      final path = p.join('lib', 'features', 'todo', 'task_entity.dart');
+      expect(
+        toPosixPath(path),
+        equals('lib/features/todo/task_entity.dart'),
+      );
+      expect(
+        toPosixPath('lib//features/./todo/task_entity.dart'),
+        equals('lib/features/todo/task_entity.dart'),
+      );
+    });
   });
 }

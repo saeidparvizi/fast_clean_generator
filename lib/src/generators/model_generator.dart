@@ -111,7 +111,7 @@ String generateModel({
 
   b.writeln('  static List<${pascalClass}Model> fromJsonList(List list) {');
   b.writeln(
-    '    return list.map((item) => ${pascalClass}Model.fromJson(item)).toList();',
+    '    return list.map((item) => ${pascalClass}Model.fromJson(item as Map<String, dynamic>)).toList();',
   );
   b.writeln('  }');
 

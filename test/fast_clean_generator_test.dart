@@ -3,10 +3,16 @@ import 'package:test/test.dart';
 
 void main() {
   group('Public API exports & exceptions', () {
-    test('exports GeneratorEngine and GenerateOptions with expected defaults',
-        () {
+    test('exports GeneratorEngine, GenerateOptions, and GenerationResult', () {
       final engine = GeneratorEngine();
       final options = GenerateOptions();
+      final result = GenerationResult(
+        createdFiles: ['lib/a.dart'],
+        updatedFiles: ['lib/b.dart'],
+        skippedFiles: ['lib/c.dart'],
+        warnings: ['note'],
+        dryRun: true,
+      );
 
       expect(engine, isA<GeneratorEngine>());
       expect(
@@ -23,6 +29,20 @@ void main() {
       expect(options.generatePage, isTrue);
       expect(options.generateForm, isTrue);
       expect(options.generateRoute, isTrue);
+      expect(options.dryRun, isFalse);
+      expect(options.force, isFalse);
+
+      expect(result.dryRun, isTrue);
+      expect(
+        result.toJson(),
+        equals({
+          'dryRun': true,
+          'created': ['lib/a.dart'],
+          'updated': ['lib/b.dart'],
+          'skipped': ['lib/c.dart'],
+          'warnings': ['note'],
+        }),
+      );
     });
 
     test('formats GeneratorException subclasses with and without details', () {

@@ -9,12 +9,14 @@ import '../helpers/naming_helpers.dart';
 /// Whether debug logging is enabled for repository implementation generation.
 const bool kDebugMode = true;
 
-/// Creates or incrementally updates the repository implementation for [feature].
-Future<void> generateRepositoryImpl({
+/// Builds the created or incrementally merged repository implementation content
+/// for [feature] without modifying the filesystem.
+Future<String> buildRepositoryImplContent({
   required String projectName,
   required String feature,
   required String className,
   List<String> crudMethods = const ['get', 'list', 'add', 'update', 'delete'],
+  String? workingDirectory,
 }) async {
   final pascalFeature = toPascal(feature);
   final pascalClass = toPascal(className);
@@ -22,7 +24,7 @@ Future<void> generateRepositoryImpl({
   final snakeFeature = toSnakeFromName(feature);
   final snakeClass = toSnakeFromName(className);
 
-  final repoPath = p.join(
+  final relPath = p.join(
     'lib',
     'features',
     feature,
@@ -30,6 +32,8 @@ Future<void> generateRepositoryImpl({
     'repositories',
     '${snakeFeature}_repository_impl.dart',
   );
+  final repoPath =
+      workingDirectory != null ? p.join(workingDirectory, relPath) : relPath;
   final entityImport =
       "import 'package:$projectName/features/$feature/domain/entities/${snakeClass}_entity.dart';";
   final repoInterfaceImport =
@@ -56,15 +60,7 @@ class ${pascalFeature}RepositoryImpl implements ${pascalFeature}Repository {
 ''';
 
   final file = File(repoPath);
-  if (!file.existsSync()) {
-    await file.create(recursive: true);
-    await file.writeAsString('$classHeader\n}\n');
-    if (kDebugMode) {
-      log('RepositoryImpl created: $repoPath');
-    }
-  }
-
-  var src = await file.readAsString();
+  var src = file.existsSync() ? await file.readAsString() : '$classHeader\n}\n';
 
   if (needsEntityImport) {
     src = ensureImportOnce(src, entityImport);
@@ -147,5 +143,40 @@ $body
     }
   }
 
-  await file.writeAsString(src);
+  return src;
+}
+
+/// Creates or incrementally updates the repository implementation for [feature].
+Future<void> generateRepositoryImpl({
+  required String projectName,
+  required String feature,
+  required String className,
+  List<String> crudMethods = const ['get', 'list', 'add', 'update', 'delete'],
+  String? workingDirectory,
+  bool dryRun = false,
+}) async {
+  final snakeFeature = toSnakeFromName(feature);
+  final relPath = p.join(
+    'lib',
+    'features',
+    feature,
+    'data',
+    'repositories',
+    '${snakeFeature}_repository_impl.dart',
+  );
+  final repoPath =
+      workingDirectory != null ? p.join(workingDirectory, relPath) : relPath;
+  final content = await buildRepositoryImplContent(
+    projectName: projectName,
+    feature: feature,
+    className: className,
+    crudMethods: crudMethods,
+    workingDirectory: workingDirectory,
+  );
+  if (dryRun) {
+    return;
+  }
+  final file = File(repoPath);
+  await file.create(recursive: true);
+  await file.writeAsString(content);
 }

@@ -169,5 +169,24 @@ void main() {
       expect(result, contains("createdAt: json['created_at'],"));
       expect(result, contains("'created_at': createdAt,"));
     });
+
+    test(
+        'generateModel uses explicit Map<String, dynamic> cast in fromJsonList',
+        () {
+      final result = generateModel(
+        className: 'Task',
+        feature: feature,
+        projectName: projectName,
+        data: {'id': 1, 'title': 'Test'},
+        fileBase: {},
+      );
+
+      expect(
+        result,
+        contains(
+          'TaskModel.fromJson(item as Map<String, dynamic>)',
+        ),
+      );
+    });
   });
 }
