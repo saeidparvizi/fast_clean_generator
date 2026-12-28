@@ -2,6 +2,7 @@
 .packages
 build/
 coverage/
+doc/
 .github/
 idea_plugin/
 .idea/
@@ -10,3 +11,6 @@ idea_plugin/
 *.g.dart
 *.freezed.dart
 .DS_Store
+GEMINI.md
+HANDOFF_FOR_GEMINI.md
+dart_test.yaml

@@ -1,0 +1,156 @@
+# GEMINI.md — fast_clean_generator
+
+Operational guidelines and architectural contract for Antigravity/Gemini agents working on **`fast_clean_generator`** (Flutter/Dart Clean Architecture + GetX CLI code generator).
+
+---
+
+## 1. Architecture Map
+
+```text
+.
+├── bin/
+│   └── fast_clean_generator.dart       # CLI entrypoint (`fast_clean_gen` / `fcg`) using package:args CommandRunner
+├── lib/
+│   ├── fast_clean_generator.dart       # Public library barrel (exports GeneratorEngine, GenerateOptions, GeneratorException hierarchy)
+│   └── src/
+│       ├── generate_code.dart          # Core orchestrator (`GeneratorEngine`) coordinating all generators
+│       ├── commands/                   # CLI subcommands
+│       │   ├── create_project_command.dart  # `fcg create <name> [--org]`
+│       │   ├── init_project_command.dart    # `fcg init [--http get|dio]`
+│       │   └── generate_code_command.dart   # `fcg generate` (interactive & `--headless`)
+│       ├── exceptions/
+│       │   └── generator_exception.dart     # `GeneratorException`, `ProjectException`, `JsonSchemaException`, `GenerationException`
+│       ├── models/
+│       │   └── generate_options.dart        # `GenerateOptions` component toggle DTO
+│       ├── helpers/                    # Shared pure/IO utilities
+│       │   ├── file_helpers.dart            # Safe file writer & import de-duplication
+│       │   ├── json_helpers.dart            # JSON loading & recursive nested class extraction
+│       │   ├── naming_helpers.dart          # Case conversion, keyword escaping, pluralization, ID detection, Dart type mapping
+│       │   ├── project_helpers.dart         # `pubspec.yaml` project name detection
+│       │   └── terminal_style.dart          # ANSI terminal styling helpers
+│       └── generators/                 # Template & incremental-merge code generators
+│           ├── core_generators.dart         # Core scaffolding (`Failure`, `ServerException`, `BaseUseCase`, `ApiProvider`/`ApiHelper`, theme, i18n, `main.dart`)
+│           ├── entity_generator.dart        # Domain entities (`Equatable`)
+│           ├── model_generator.dart         # Data models (`fromJson`/`toJson`/`fromJsonList`)
+│           ├── usecase_generator.dart       # Domain CRUD use cases (`dartz` `Either`)
+│           ├── repository_generator.dart    # Domain repository interfaces (incremental upsert)
+│           ├── repository_impl_generator.dart # Data repository implementations (incremental upsert)
+│           ├── remote_data_generator.dart   # Remote data sources (GetConnect/Dio via `ApiProvider` & `ApiHelper`)
+│           ├── bindings_generator.dart      # GetX `Bindings` (incremental upsert)
+│           ├── controller_generator.dart    # GetX list (plural) & single controllers (incremental upsert)
+│           ├── page_generator.dart          # List & single-item screens
+│           ├── add_page_generator.dart      # Add screen
+│           ├── edit_page_generator.dart     # Edit screen
+│           ├── form_generator.dart          # Reusable form widget (bool switches, date pickers, numeric validation)
+│           ├── delete_dialog_generator.dart # Confirmation dialog + helper function
+│           ├── route_generator.dart         # Feature `*_routes.dart` (incremental upsert)
+│           ├── app_pages_generator.dart     # Core `lib/core/routes/app_pages.dart` updater
+│           └── generate_app_routes.dart     # Core `lib/core/routes/app_routes.dart` updater
+├── test/                               # Unit, integration, CLI, and generated-code verification tests (mirrors `lib/`)
+├── example/                            # Usage documentation, sample `tool/schema.json`, and programmatic example
+├── .github/workflows/dart.yml          # GitHub Actions CI pipeline
+└── idea_plugin/                        # Companion IntelliJ / Android Studio plugin (Kotlin/Gradle — treat as read-only unless explicitly asked & buildable)
+```
+
+---
+
+## 2. CLI Stability Contract (Zero Breaking Changes)
+
+All changes MUST remain **100% backwards-compatible**:
+
+- **Binaries** (`pubspec.yaml` `executables:`): `fast_clean_gen` and `fcg` → `bin/fast_clean_generator.dart`.
+- **Subcommands**:
+  - `create <project_name>` with `--org` / `-o`
+  - `init` with `--http` / `-n` (`get` | `dio`, default: `get`)
+  - `generate` with:
+    - `--json` / `-j` (file path or inline JSON object string; defaults to `tool/schema.json`)
+    - `--feature` / `-f` (camelCase feature name, e.g., `booking`)
+    - `--class` / `-c` (PascalCase root class name, e.g., `Payment`)
+    - `--crud` / `-m` (comma-separated subset of `list,get,add,update,delete`)
+    - `--components` / `-o` (`all` or comma-separated: `entity`, `model`, `usecase`/`usecases`, `repository`, `binding`/`bindings`, `remotedata`/`data`, `controller`, `page`, `form`, `route`)
+    - `--headless` (non-interactive flag; keep exact flag name and `args` error text `"Could not find an option named \"--headless\""` compatible with the JetBrains plugin version check)
+- **Public Dart API** (`lib/fast_clean_generator.dart`): Preserve `GeneratorEngine`, `GenerateOptions`, `GeneratorException`, `ProjectException`, `JsonSchemaException`, and `GenerationException` signatures and default values.
+- **Generated Output Paths**: Keep `lib/core/...` and `lib/features/<feature>/{domain,data,presentation,routes}/...` directory layouts intact.
+- **Exit Codes**: `0` for success; non-zero (`1`) for usage, validation, project, JSON, or generation failures.
+- **Versioning**: Never bump `version` in `pubspec.yaml` or run `git commit`, `git push`, `git tag`, or `dart pub publish` (only `--dry-run`) unless explicitly requested.
+
+---
+
+## 3. Coding, Documentation & Testing Standards
+
+### Dart/Flutter Style
+- Follow `analysis_options.yaml` (`package:lints/recommended.yaml` + strict rules + `public_member_api_docs`).
+- Format every file with `dart format .`.
+- Always use `package:path` (`p.join`, `p.normalize`, `p.basename`) for **filesystem** paths so macOS, Linux, and Windows behave identically.
+- Keep Dart `package:` import URIs and generated URL paths strictly POSIX (`/`).
+- Avoid adding new runtime dependencies to `pubspec.yaml` (keep the CLI lightweight).
+- Do not leave dead/commented-out code or unconditional `dart:developer` `log()` noise inside generators.
+
+### Generated Code Quality Bar
+- Every file emitted by a generator must:
+  - Have zero unused, duplicate, or invalid imports.
+  - Compile cleanly under Dart 3 null-safety with no deprecated APIs.
+  - Escape Dart reserved keywords (e.g., `class` → `classValue`, `default` → `defaultValue`) in identifiers, fields, and local variables.
+  - Keep `AppRoutes` constants, `*_routes.dart` variable names, `app_pages.dart` spreads, and screen references 100% consistent across single-word, multi-word, and irregular-plural class/feature names.
+  - Be cleanly formatted and pass syntax verification (and `dart analyze` when validated against stub/real Flutter dependencies).
+
+### Dartdoc (`///`)
+- Document all public libraries, classes, constructors, methods, getters, fields, and top-level functions in `lib/`.
+- Follow Effective Dart rules:
+  - Use `///` only (never `/** ... */`).
+  - Start with a concise single-sentence summary ending in a period.
+  - Use noun phrases for properties, `"Whether ..."` for booleans, and third-person verbs for functions/methods.
+  - Never use Javadoc tags (`@param`, `@return`, `@throws`); use `[symbol]` links for in-scope identifiers and backticks for literals/keywords.
+  - Place doc comments before `@override` annotations.
+  - Label every fenced code block (e.g., ```` ```dart ````, ```` ```sh ````).
+
+### Testing
+- Mirror `lib/` under `test/` with `*_test.dart` files using `package:test`.
+- Test filesystem operations strictly inside `Directory.systemTemp` and always restore `Directory.current` and delete temp directories in `tearDown`.
+- Cover happy paths, incremental merges, reserved keywords, multi-level nesting, invalid inputs, missing `pubspec.yaml`, cross-platform paths, exit codes, and generated-code validity.
+- Target **≥ 85–90%** line coverage across `lib/`.
+
+---
+
+## 4. Pre-Release Verification Gates
+
+Run these commands sequentially before handing off or releasing:
+
+```sh
+dart format --output=none --set-exit-if-changed .
+dart analyze --fatal-infos --fatal-warnings
+dart test
+dart doc --dry-run
+dart pub publish --dry-run
+```
+
+Confirm:
+- Formatting reports `0 changed`.
+- Static analysis reports `No issues found!`.
+- All unit, integration, CLI, and generated-code verification tests pass.
+- `dart doc --dry-run` reports `0 warnings and 0 errors`.
+- `dart pub publish --dry-run` reports `Package has 0 warnings.` and does NOT include internal files (`GEMINI.md`, `HANDOFF_FOR_GEMINI.md`, `idea_plugin/`, `coverage/`, `build/`).
+
+---
+
+## 5. JetBrains Plugin Synchronization Checklist (`idea_plugin/`)
+
+The `idea_plugin/` module wraps the CLI via `CliInvoker.kt` and `GenerateFeatureDialog.kt`. Whenever modifying CLI behavior, verify every item below (read-only audit unless plugin build/verification is explicitly in scope):
+
+- [ ] Subcommand name `generate` and global entrypoints (`dart pub global run fast_clean_generator`, `fcg`) still match `CliInvoker.kt`.
+- [ ] All flags sent by the plugin (`--headless`, `--feature`, `--class`, `--crud`, `--json`, `--components`) preserve exact names and semantics.
+- [ ] All component values emitted by `GenerateFeatureDialog.kt` (`all`, `entity`, `model`, `usecase`, `repository`, `data`, `binding`, `controller`, `page`, `form`, `route`) remain supported.
+- [ ] All CRUD values (`list`, `get`, `add`, `update`, `delete`) remain supported.
+- [ ] Non-zero exit codes accurately reflect generation failures so the plugin never displays a false "Success" dialog.
+- [ ] Generated file paths still live under the project root so `VfsUtil.markDirtyAndRefresh` picks up changes.
+- [ ] Version in `pubspec.yaml` and `idea_plugin/build.gradle.kts` (`version` & `pluginConfiguration.version`) stay synchronized at release time.
+- [ ] `plugin.xml` description and `CliInvokerTest.kt` assertions match current CLI capabilities.
+- [ ] Note known plugin-side audit items (handled separately in a Gradle-verified PR): shell quoting of `--feature`/`--class`, Windows `cmd.exe` JSON escaping, and `||` fallback masking real errors from the first invocation.
+
+---
+
+## 6. Repository Hygiene
+
+- Keep `GEMINI.md`, `HANDOFF_FOR_GEMINI.md`, `idea_plugin/`, `coverage/`, and `build/` listed in `.pubignore` so they are excluded from `pub.dev` archives.
+- Never commit secrets, tokens, or IDE build artifacts.
+- Never run destructive git commands or publish commands automatically.

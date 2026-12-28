@@ -1,0 +1,3 @@
+# Several integration and command tests adjust process-global Directory.current
+# and exitCode inside temporary directories, so run test files serially.
+concurrency: 1
