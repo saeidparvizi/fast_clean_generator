@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.fastclean"
-version = "1.3.0"
+version = "1.5.0"
 
 repositories {
     mavenCentral()
@@ -49,7 +49,7 @@ intellijPlatform {
     pluginConfiguration {
         id.set("com.fastclean.generator")
         name.set("Fast Clean Generator")
-        version.set("1.3.0")
+        version.set("1.5.0")
         
         vendor {
             name.set("Saeid Parvizi")
@@ -78,9 +78,9 @@ intellijPlatform {
         """.trimIndent())
 
         changeNotes.set("""
-            <h3>1.3.0</h3>
+            <h3>1.5.0</h3>
             <ul>
-                <li>Synchronized plugin version with published <b>fast_clean_generator CLI v1.3.0</b> and added automatic support for AI-Native CLI &gt;= 1.4.0 features.</li>
+                <li>Synchronized plugin version with <b>fast_clean_generator v1.5.0</b> (MCP server + AI-Native CLI). Retains full compatibility with CLI &gt;= 1.4.0 AI-native features and graceful fallback for older CLIs.</li>
                 <li>Replaced raw shell string invocation (<code>zsh -cl</code> / <code>cmd.exe /c</code>) and <code>||</code> fallback with safe <code>GeneralCommandLine</code> explicit parameter lists.</li>
                 <li>Passed inline JSON schemas via temporary UTF-8 files (<code>--json-file</code> on CLI &gt;= 1.4.0, <code>--json</code> on older CLIs) with guaranteed <code>finally</code> cleanup, eliminating Windows quoting, newline, and length bugs.</li>
                 <li>Resolved CLI executables first (<code>fast_clean_generator</code>, <code>fast_clean_gen</code>, <code>fcg</code>, then <code>dart pub global run</code>) and fell back only on spawn errors — never masking non-zero exit codes.</li>

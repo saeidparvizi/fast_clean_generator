@@ -12,3 +12,4 @@ idea_plugin/
 *.freezed.dart
 .DS_Store
 GEMINI.md
+MARATHON_HANDOFF.md

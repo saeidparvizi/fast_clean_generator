@@ -11,6 +11,8 @@
     - `fcg_generate_feature`: Generates or incrementally merges feature layers from a JSON schema object (supports `crud`, `components`, `dryRun`, `force`) and returns exact created/updated/skipped POSIX paths.
     - `fcg_setup_ai_skills`: Installs or updates AI skill and rule files (`targets`, `dryRun`, `force`).
 - **AI Agent MCP & Skill Documentation**: Added a "Use with AI Agents (MCP + Agent Skills)" section in `README.md` with copy-pasteable MCP JSON configs for Antigravity, Cursor, Claude Code, and Windsurf.
+- **JetBrains / Android Studio Plugin Sync (`v1.5.0`)**: Upgraded `idea_plugin/` to use safe `GeneralCommandLine` invocations, UTF-8 temp `--json-file` schemas with guaranteed cleanup, `--json-output` parsing, `--version` gating, Dry-Run Preview tree dialog, Copy CLI Command button, and one-click `Setup AI Agent Skill & Rules (fcg ai-init)` action.
+- **JetBrains Plugin CI**: Added `.github/workflows/plugin.yml` to run `./gradlew test` and `./gradlew buildPlugin` and upload the distribution ZIP on `idea_plugin/**` changes.
 
 ### Improved
 - Updated `fcg ai-init` templates (`SKILL.md`, Cursor `.mdc`, `AGENTS.md`, Copilot instructions) to reference both the built-in `fcg mcp` tools and the headless `fcg generate --headless --json-output` workflow.

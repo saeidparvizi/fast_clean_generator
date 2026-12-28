@@ -18,7 +18,8 @@ Operational guidelines and architectural contract for Antigravity/Gemini agents 
 │       │   ├── ai_init_command.dart         # `fcg ai-init [--target] [--dry-run] [--force] [--json-output]`
 │       │   ├── create_project_command.dart  # `fcg create <name> [--org]`
 │       │   ├── init_project_command.dart    # `fcg init [--http get|dio]`
-│       │   └── generate_code_command.dart   # `fcg generate` (interactive, `--headless`, `--dry-run`, `--force`, `--json-file`, `--json-output`)
+│       │   ├── generate_code_command.dart   # `fcg generate` (interactive, `--headless`, `--dry-run`, `--force`, `--json-file`, `--json-output`)
+│       │   └── mcp_command.dart             # `fcg mcp` (zero-dependency JSON-RPC 2.0 stdio server)
 │       ├── exceptions/
 │       │   └── generator_exception.dart     # `GeneratorException`, `ProjectException`, `JsonSchemaException`, `GenerationException`
 │       ├── models/
@@ -32,6 +33,10 @@ Operational guidelines and architectural contract for Antigravity/Gemini agents 
 │       │   ├── naming_helpers.dart          # Case conversion, keyword escaping, pluralization, ID detection, Dart type mapping
 │       │   ├── project_helpers.dart         # `pubspec.yaml` project name detection (`workingDirectory`-aware)
 │       │   └── terminal_style.dart          # ANSI terminal styling helpers
+│       ├── mcp/                        # Built-in MCP stdio server (zero extra dependencies)
+│       │   ├── mcp_path_guard.dart          # Lexical + symlink path-traversal guard
+│       │   ├── mcp_server.dart              # JSON-RPC 2.0 stdio loop and protocol dispatch
+│       │   └── mcp_tools.dart               # 4 deterministic MCP tools (`inspect`, `init`, `generate`, `setup_ai_skills`)
 │       └── generators/                 # Template & incremental-merge code generators
 │           ├── ai_templates.dart            # Agent Skill (`SKILL.md`), Cursor `.mdc`, and marker-guarded `AGENTS.md` / Copilot templates
 │           ├── core_generators.dart         # Core scaffolding (`Failure`, `ServerException`, `BaseUseCase`, `ApiProvider`/`ApiHelper`, theme, i18n, `main.dart`)
@@ -53,8 +58,10 @@ Operational guidelines and architectural contract for Antigravity/Gemini agents 
 │           └── generate_app_routes.dart     # Core `lib/core/routes/app_routes.dart` updater
 ├── test/                               # Parallel-safe unit, integration, CLI, AI-init, and generated-code analysis tests
 ├── example/                            # Usage documentation, sample `tool/schema.json`, and programmatic example
-├── .github/workflows/dart.yml          # Cross-platform GitHub Actions CI matrix (`ubuntu`, `macos`, `windows`)
-└── idea_plugin/                        # Companion IntelliJ / Android Studio plugin (Kotlin/Gradle — treat as read-only unless explicitly asked & buildable)
+├── .github/workflows/
+│   ├── dart.yml                        # Cross-platform GitHub Actions CI matrix (`ubuntu`, `macos`, `windows`)
+│   └── plugin.yml                      # JetBrains plugin Gradle test & build workflow
+└── idea_plugin/                        # Companion IntelliJ / Android Studio plugin (Kotlin/Gradle — `GeneralCommandLine`, `--json-file`, Dry-Run Preview, `fcg ai-init`)
 ```
 
 ---
@@ -70,6 +77,7 @@ All changes MUST remain **100% backwards-compatible**:
   - `ai-init` with:
     - `--target` (`all` [default], `skill`, `cursor`, `copilot`, `agents`; comma-separated)
     - `--dry-run`, `--force`, `--json-output`
+  - `mcp` (newline-delimited JSON-RPC 2.0 stdio server; `stdout` strictly reserved for protocol frames)
   - `generate` with:
     - `--json` / `-j` (file path or inline JSON object string; defaults to `tool/schema.json`)
     - `--json-file` (UTF-8 JSON file path; mutually exclusive with `--json`)
@@ -162,6 +170,6 @@ The `idea_plugin/` module wraps the CLI via `CliInvoker.kt` and `GenerateFeature
 
 ## 6. Repository Hygiene
 
-- Keep `GEMINI.md`, `idea_plugin/`, `coverage/`, and `build/` listed in `.pubignore` so they are excluded from `pub.dev` archives.
+- Keep `GEMINI.md`, `MARATHON_HANDOFF.md`, `idea_plugin/`, `coverage/`, and `build/` listed in `.pubignore` so they are excluded from `pub.dev` archives.
 - Never commit secrets, tokens, or IDE build artifacts.
 - Never run destructive git commands or publish commands automatically.
