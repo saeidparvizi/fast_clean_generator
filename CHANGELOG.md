@@ -1,3 +1,27 @@
+## 1.3.0
+
+### Added
+- Added `--version` (`-v`) CLI flag to print the installed generator version.
+- Added a runnable programmatic usage example in `example/example.dart` and `CONTRIBUTING.md`.
+
+### Fixed
+- **Form Generator**: Fixed compile errors when JSON schemas contain primitive lists (e.g., `List<String>`) by preserving values from `initialData` instead of generating invalid `TextEditingController` bindings; improved empty-schema handling and string-literal escaping (`'`, `$`, `\`).
+- **Routing & AppPages**: Unified `AppRoutes` constants, `*_routes.dart` variable names, `app_pages.dart` spreads, and screen references across irregular plurals, multi-word class names, and Dart reserved keywords.
+- **Route Merging**: Fixed substring-collision bugs when detecting existing screen imports and `AppRoutes` entries, fixed single-line `pages => []; }` updates in `AppPages`, and preserved legacy route variable names when already present.
+- **Generated Code Cleanliness**: Removed unused imports in generated `RepositoryImpl`, `RemoteData`, `Binding`, and screen templates; fixed concatenated imports in `repository_executor.dart`; added `update()` calls in generated list controllers so `GetBuilder` screens rebuild reliably.
+- **CLI & Project Initialization**:
+  - Fixed `init` YAML parsing so entries in `dev_dependencies` no longer prevent adding required packages to `dependencies`.
+  - Fixed multiline JSON brace counting when braces appear inside JSON string values.
+  - Restricted `delete_*_dialog.dart` generation to when page generation is enabled, and ensured list controllers are generated when only `update` CRUD is selected.
+  - Returned non-zero exit codes (`1`) on validation, generation, missing `pubspec.yaml`, and `create` errors instead of exiting silently with `0`.
+
+### Improved
+- Migrated filesystem path handling across CLI commands and generators to `package:path` for better cross-platform compatibility.
+- Added stricter validation for `--feature`, `--class`, and `--crud` arguments.
+- Enabled strict Dart static analysis (`strict-casts`, `strict-inference`, `strict-raw-types`, `public_member_api_docs`) and completed Dartdoc documentation across all public APIs.
+- Expanded automated test coverage with CLI E2E tests and offline `dart analyze --fatal-warnings` verification on generated GetConnect and Dio projects.
+- Updated `pubspec.yaml` metadata (`description`, `issue_tracker`, `topics`), `README.md`, and CI quality gates.
+
 ## 1.2.7
 
 - **Dart & Flutter Compatibility**: Updated SDK dependencies and `lints` package (to ^5.0.0) for seamless compatibility with Dart 3.x and modern Flutter SDKs.
