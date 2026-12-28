@@ -1,3 +1,10 @@
+## 2.0.1
+
+### Fixed
+- **Riverpod 3 Compatibility & Provider Naming**: Replaced removed `state.valueOrNull` calls in `AsyncNotifier` mutations with `ref.invalidateSelf()` (returning `Future<String?>` and calling `context.pop()` in Add/Edit screens so watching screens auto-refresh), and renamed `apiProviderProvider` to `apiClientProvider`.
+- **BLoC / Cubit `part` / `part of` & Conditional Reload**: Moved generated `*_event.dart` and `*_state.dart` into canonical `part` / `part of` directives inside `*_bloc.dart` (and `*_state.dart` inside `*_cubit.dart`) so screens only import the BLoC/Cubit library, and replaced unconditional reloads after `await context.push(...)` with `final changed = await context.push<bool>(...); if (changed == true && context.mounted)`.
+- **GoRouter Web-Refresh Safety**: Added a missing-data fallback view (message + Back button) in BLoC/Cubit and Riverpod `Edit*Screen` widgets when `initialItem == null` (e.g., after a browser refresh drops `state.extra`).
+
 ## 2.0.0
 
 ### Added
