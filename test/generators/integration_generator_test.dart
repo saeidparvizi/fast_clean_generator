@@ -91,7 +91,7 @@ void main() {
     });
 
     test('generateFeatureAppPages creates and updates app_pages.dart', () {
-      final appPagesPath = 'lib/core/routes/app_pages.dart';
+      const appPagesPath = 'lib/core/routes/app_pages.dart';
 
       // 1. Create new
       final result1 = generateFeatureAppPages(
@@ -300,11 +300,11 @@ void main() {
         options: options,
       );
 
-      final repoPath =
+      const repoPath =
           'lib/features/order/domain/repositories/order_repository.dart';
-      final repoImplPath =
+      const repoImplPath =
           'lib/features/order/data/repositories/order_repository_impl.dart';
-      final remoteDataPath =
+      const remoteDataPath =
           'lib/features/order/data/data_sources/order_remote_data.dart';
 
       expect(File(repoPath).readAsStringSync(), contains('getCarts'));
@@ -355,7 +355,7 @@ void main() {
         options: options,
       );
 
-      final controllerPath =
+      const controllerPath =
           'lib/features/todo/presentation/controllers/tasks_controller.dart';
       final initialContent = File(controllerPath).readAsStringSync();
       expect(initialContent, contains('Future<void> getTasks()'));
@@ -382,7 +382,7 @@ void main() {
     test(
         'InitProjectCommand: should initialize project structure and core files',
         () async {
-      final runner = CommandRunner('fcg', 'test')
+      final runner = CommandRunner<void>('fcg', 'test')
         ..addCommand(InitProjectCommand());
 
       // The setUp already creates a dummy pubspec.yaml
@@ -429,11 +429,11 @@ void main() {
 
     test('InitProjectCommand: should NOT overwrite existing core files',
         () async {
-      final runner = CommandRunner('fcg', 'test')
+      final runner = CommandRunner<void>('fcg', 'test')
         ..addCommand(InitProjectCommand());
 
       // 1. Create a file manually before running init
-      final failurePath = 'lib/core/exceptions/failure.dart';
+      const failurePath = 'lib/core/exceptions/failure.dart';
       Directory('lib/core/exceptions').createSync(recursive: true);
       const customContent = '// My Custom Failure Logic';
       File(failurePath).writeAsStringSync(customContent);
@@ -448,7 +448,7 @@ void main() {
     });
 
     test('InitProjectCommand: should support Dio option', () async {
-      final runner = CommandRunner('fcg', 'test')
+      final runner = CommandRunner<void>('fcg', 'test')
         ..addCommand(InitProjectCommand());
 
       await runner.run(['init', '--http=dio']);
@@ -524,7 +524,7 @@ void main() {
     });
     test('GenerateCodeCommand: should support headless mode with flags',
         () async {
-      final runner = CommandRunner('fcg', 'test')
+      final runner = CommandRunner<void>('fcg', 'test')
         ..addCommand(GenerateCodeCommand());
 
       const schema = '{"id": 1, "name": "Headless Test"}';

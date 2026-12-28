@@ -18,9 +18,9 @@ void main() {
 
       expect(result.length, equals(2));
 
-      final listPath =
+      const listPath =
           'lib/features/booking/domain/usecases/tasks_usecase.dart';
-      final getPath =
+      const getPath =
           'lib/features/booking/domain/usecases/get_task_usecase.dart';
 
       expect(result.containsKey(listPath), isTrue);
@@ -52,7 +52,7 @@ void main() {
         crudMethods: crudMethods,
       );
 
-      final deletePath =
+      const deletePath =
           'lib/features/booking/domain/usecases/delete_task_usecase.dart';
       expect(result.containsKey(deletePath), isTrue);
 
