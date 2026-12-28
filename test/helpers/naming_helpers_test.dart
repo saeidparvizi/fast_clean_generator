@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:fast_clean_generator/src/helpers/naming_helpers.dart';
 import 'package:test/test.dart';
 
@@ -127,6 +129,17 @@ void main() {
       expect(isValidDartPackageName('class'), isFalse);
       expect(isValidDartPackageName('my-app'), isFalse);
       expect(isValidDartPackageName('../app'), isFalse);
+    });
+
+    test('kGeneratorVersion strictly matches version in pubspec.yaml', () {
+      final pubspecContent = File('pubspec.yaml').readAsStringSync();
+      final match = RegExp(
+        r'^version:\s*(\S+)\s*(?:#.*)?$',
+        multiLine: true,
+      ).firstMatch(pubspecContent);
+
+      expect(match, isNotNull, reason: 'pubspec.yaml must declare version:');
+      expect(kGeneratorVersion, equals(match!.group(1)));
     });
   });
 }

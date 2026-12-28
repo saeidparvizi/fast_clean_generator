@@ -231,6 +231,11 @@ String generateForm({
     final type = _getFieldType(value);
 
     if (_isComplexField(value)) {
+      if (value is List && value.isNotEmpty && value.first is! Map) {
+        buffer.writeln(
+          '        // Primitive list fields are preserved from initialData',
+        );
+      }
       buffer.writeln('        $camelKey: widget.initialData?.$camelKey,');
       return;
     }
