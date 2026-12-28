@@ -9,12 +9,14 @@ import '../helpers/naming_helpers.dart';
 /// Whether debug logging is enabled for remote data source generation.
 const bool kDebugMode = true;
 
-/// Creates or incrementally updates the remote data source for [feature].
-Future<void> generateRemoteData({
+/// Builds the created or incrementally merged remote data source content
+/// for [feature] without modifying the filesystem.
+Future<String> buildRemoteDataContent({
   required String projectName,
   required String feature,
   required String className,
   List<String> crudMethods = const ['get', 'list', 'add', 'update', 'delete'],
+  String? workingDirectory,
 }) async {
   final pascalClass = toPascal(className);
   final pluralPascal = pluralize(pascalClass);
@@ -22,7 +24,7 @@ Future<void> generateRemoteData({
   final snakeFeature = toSnakeFromName(feature);
   final snakeClass = toSnakeFromName(className);
 
-  final dataSourcePath = p.join(
+  final relPath = p.join(
     'lib',
     'features',
     feature,
@@ -30,6 +32,8 @@ Future<void> generateRemoteData({
     'data_sources',
     '${snakeFeature}_remote_data.dart',
   );
+  final dataSourcePath =
+      workingDirectory != null ? p.join(workingDirectory, relPath) : relPath;
   final modelImport =
       "import 'package:$projectName/features/$feature/data/models/${snakeClass}_model.dart';";
   final needsModelImport = crudMethods.any((m) => m.toLowerCase() != 'delete');
@@ -51,15 +55,9 @@ class ${pascalFeature}RemoteDataImp implements ${pascalFeature}RemoteData {
 ''';
 
   final file = File(dataSourcePath);
-  if (!file.existsSync()) {
-    await file.create(recursive: true);
-    await file.writeAsString('$abstractClass}\n\n$implClassHeader}\n');
-    if (kDebugMode) {
-      log('RemoteData created: $dataSourcePath');
-    }
-  }
-
-  var src = await file.readAsString();
+  var src = file.existsSync()
+      ? await file.readAsString()
+      : '$abstractClass}\n\n$implClassHeader}\n';
 
   if (needsModelImport) {
     src = ensureImportOnce(src, modelImport);
@@ -175,5 +173,40 @@ $body  }
     }
   }
 
-  await file.writeAsString(src);
+  return src;
+}
+
+/// Creates or incrementally updates the remote data source for [feature].
+Future<void> generateRemoteData({
+  required String projectName,
+  required String feature,
+  required String className,
+  List<String> crudMethods = const ['get', 'list', 'add', 'update', 'delete'],
+  String? workingDirectory,
+  bool dryRun = false,
+}) async {
+  final snakeFeature = toSnakeFromName(feature);
+  final relPath = p.join(
+    'lib',
+    'features',
+    feature,
+    'data',
+    'data_sources',
+    '${snakeFeature}_remote_data.dart',
+  );
+  final dataSourcePath =
+      workingDirectory != null ? p.join(workingDirectory, relPath) : relPath;
+  final content = await buildRemoteDataContent(
+    projectName: projectName,
+    feature: feature,
+    className: className,
+    crudMethods: crudMethods,
+    workingDirectory: workingDirectory,
+  );
+  if (dryRun) {
+    return;
+  }
+  final file = File(dataSourcePath);
+  await file.create(recursive: true);
+  await file.writeAsString(content);
 }

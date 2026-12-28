@@ -21,15 +21,17 @@ abstract class ${pascalFeature}Repository {
 ''';
 }
 
-/// Creates or incrementally updates the repository interface for [feature].
-Future<void> upsertRepository({
+/// Builds the created or incrementally merged repository interface content
+/// for [feature] without modifying the filesystem.
+Future<String> buildRepositoryContent({
   required String projectName,
   required String feature,
   required String className,
   List<String> crudMethods = const ['get', 'list', 'add', 'update', 'delete'],
+  String? workingDirectory,
 }) async {
   final snakeFeature = toSnakeFromName(feature);
-  final repoPath = p.join(
+  final relPath = p.join(
     'lib',
     'features',
     feature,
@@ -37,18 +39,13 @@ Future<void> upsertRepository({
     'repositories',
     '${snakeFeature}_repository.dart',
   );
+  final repoPath =
+      workingDirectory != null ? p.join(workingDirectory, relPath) : relPath;
   final file = File(repoPath);
 
-  if (!file.existsSync()) {
-    final shell = generateRepositoryShell(projectName, feature);
-    await file.create(recursive: true);
-    await file.writeAsString(shell);
-    if (kDebugMode) {
-      log('Repository shell created: $repoPath');
-    }
-  }
-
-  var src = await file.readAsString();
+  var src = file.existsSync()
+      ? await file.readAsString()
+      : generateRepositoryShell(projectName, feature);
 
   src = ensureImportOnce(src, "import 'package:dartz/dartz.dart';");
   src = ensureImportOnce(
@@ -127,5 +124,40 @@ Future<void> upsertRepository({
     }
   }
 
-  await file.writeAsString(src);
+  return src;
+}
+
+/// Creates or incrementally updates the repository interface for [feature].
+Future<void> upsertRepository({
+  required String projectName,
+  required String feature,
+  required String className,
+  List<String> crudMethods = const ['get', 'list', 'add', 'update', 'delete'],
+  String? workingDirectory,
+  bool dryRun = false,
+}) async {
+  final snakeFeature = toSnakeFromName(feature);
+  final relPath = p.join(
+    'lib',
+    'features',
+    feature,
+    'domain',
+    'repositories',
+    '${snakeFeature}_repository.dart',
+  );
+  final repoPath =
+      workingDirectory != null ? p.join(workingDirectory, relPath) : relPath;
+  final content = await buildRepositoryContent(
+    projectName: projectName,
+    feature: feature,
+    className: className,
+    crudMethods: crudMethods,
+    workingDirectory: workingDirectory,
+  );
+  if (dryRun) {
+    return;
+  }
+  final file = File(repoPath);
+  await file.create(recursive: true);
+  await file.writeAsString(content);
 }

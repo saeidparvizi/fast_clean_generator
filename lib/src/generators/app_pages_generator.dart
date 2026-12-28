@@ -9,12 +9,16 @@ String generateFeatureAppPages({
   required String feature,
   required String projectName,
   required String routesFilePath,
+  String? workingDirectory,
 }) {
   final snakeFeature = toSnakeFromName(feature);
   final routesVariableName =
       _detectRoutesVariableName(routesFilePath) ?? '${toCamel(feature)}Routes';
 
-  final appPagesPath = p.join('lib', 'core', 'routes', 'app_pages.dart');
+  final relAppPagesPath = p.join('lib', 'core', 'routes', 'app_pages.dart');
+  final appPagesPath = workingDirectory != null
+      ? p.join(workingDirectory, relAppPagesPath)
+      : relAppPagesPath;
 
   final file = File(appPagesPath);
   String existingContent = '';

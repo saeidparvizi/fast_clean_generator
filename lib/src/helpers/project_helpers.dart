@@ -1,13 +1,17 @@
 import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
 import '../exceptions/generator_exception.dart';
 
-/// Detects the Dart/Flutter package name from `pubspec.yaml` in the current
-/// directory.
+/// Detects the Dart/Flutter package name from `pubspec.yaml` in
+/// [workingDirectory] (or the current directory if omitted).
 ///
 /// Throws a [ProjectException] if `pubspec.yaml` is missing, unreadable, or
 /// does not declare a valid `name:` field.
-String detectProjectName() {
-  final pubspecFile = File('pubspec.yaml');
+String detectProjectName({String? workingDirectory}) {
+  final rootDir = workingDirectory ?? Directory.current.path;
+  final pubspecFile = File(p.join(rootDir, 'pubspec.yaml'));
 
   if (!pubspecFile.existsSync()) {
     throw ProjectException(

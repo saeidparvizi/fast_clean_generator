@@ -75,3 +75,9 @@ String ensureImportOnce(String src, String importLine) {
   }
   return '$trimmedImport\n$src';
 }
+
+/// Converts a normalized filesystem path [path] to POSIX `/` separators.
+String toPosixPath(String path) {
+  final normalized = p.normalize(path);
+  return p.posix.joinAll(p.split(normalized));
+}

@@ -8,9 +8,13 @@ import 'naming_helpers.dart';
 
 /// Loads and parses a JSON object from an inline JSON string or file path.
 ///
+/// Relative file paths are resolved against [workingDirectory] when provided.
 /// Throws a [JsonSchemaException] if the file does not exist, the JSON is
 /// malformed, or the root value is not a JSON object.
-Future<Map<String, dynamic>> loadJson(String arg) async {
+Future<Map<String, dynamic>> loadJson(
+  String arg, {
+  String? workingDirectory,
+}) async {
   final t = arg.trim();
   if (t.isEmpty) {
     throw JsonSchemaException('JSON input or file path cannot be empty.');
@@ -25,12 +29,45 @@ Future<Map<String, dynamic>> loadJson(String arg) async {
       throw JsonSchemaException('Root JSON must be an object.');
     }
 
-    final f = File(p.normalize(t));
-    if (!f.existsSync()) {
-      throw JsonSchemaException('JSON file not found: $t');
-    }
+    return await loadJsonFile(t, workingDirectory: workingDirectory);
+  } on FormatException catch (e) {
+    throw JsonSchemaException('Invalid JSON format.', e.message);
+  } catch (e) {
+    if (e is JsonSchemaException) rethrow;
+    throw JsonSchemaException('Failed to load JSON.', e.toString());
+  }
+}
 
-    final text = await f.readAsString();
+/// Loads and parses a UTF-8 JSON object from [filePath].
+///
+/// Relative paths are resolved against [workingDirectory] (or the current
+/// directory when omitted). Unlike [loadJson], [filePath] is always treated as
+/// a filesystem path and never parsed as inline JSON.
+///
+/// Throws a [JsonSchemaException] if the path is empty, the file does not
+/// exist, decoding fails, or the root JSON value is not an object.
+Future<Map<String, dynamic>> loadJsonFile(
+  String filePath, {
+  String? workingDirectory,
+}) async {
+  final trimmed = filePath.trim();
+  if (trimmed.isEmpty) {
+    throw JsonSchemaException('JSON file path cannot be empty.');
+  }
+
+  final resolvedPath = p.isAbsolute(trimmed)
+      ? p.normalize(trimmed)
+      : p.normalize(
+          p.join(workingDirectory ?? Directory.current.path, trimmed),
+        );
+
+  final file = File(resolvedPath);
+  if (!file.existsSync()) {
+    throw JsonSchemaException('JSON file not found: $trimmed');
+  }
+
+  try {
+    final text = await file.readAsString(encoding: utf8);
     final decoded = json.decode(text);
     if (decoded is Map<String, dynamic>) {
       return decoded;
@@ -38,6 +75,8 @@ Future<Map<String, dynamic>> loadJson(String arg) async {
     throw JsonSchemaException('Root JSON in file must be an object.');
   } on FormatException catch (e) {
     throw JsonSchemaException('Invalid JSON format.', e.message);
+  } on FileSystemException catch (e) {
+    throw JsonSchemaException('Failed to read JSON file.', e.message);
   } catch (e) {
     if (e is JsonSchemaException) rethrow;
     throw JsonSchemaException('Failed to load JSON.', e.toString());

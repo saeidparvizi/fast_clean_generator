@@ -19,19 +19,21 @@ import 'generators/repository_generator.dart';
 import 'generators/repository_impl_generator.dart';
 import 'generators/route_generator.dart';
 import 'generators/usecase_generator.dart';
+import 'helpers/cli_io.dart';
 import 'helpers/file_helpers.dart';
 import 'helpers/json_helpers.dart';
 import 'helpers/naming_helpers.dart';
 import 'helpers/project_helpers.dart';
 import 'models/generate_options.dart';
+import 'models/generation_result.dart';
 
 /// The core engine responsible for generating code based on provided options.
 ///
 /// Use this class to programmatically trigger the code generation process.
 ///
 /// ```dart
-/// final engine = GeneratorEngine();
-/// await engine.generate(
+/// final engine = GeneratorEngine(workingDirectory: '/path/to/app');
+/// final result = await engine.generate(
 ///   jsonOrPath: '{"id": 1, "title": "Sample"}',
 ///   rootClass: 'Task',
 ///   feature: 'todo',
@@ -40,24 +42,108 @@ import 'models/generate_options.dart';
 /// );
 /// ```
 class GeneratorEngine {
+  final String? _workingDirectory;
+  final void Function(String line)? _logger;
+
+  /// Creates a [GeneratorEngine] with optional [workingDirectory] and [logger].
+  ///
+  /// When [workingDirectory] is omitted, [Directory.current] is used when
+  /// [generate] runs. When [logger] is omitted, progress lines are written to
+  /// standard output via [CliIO].
+  GeneratorEngine({
+    String? workingDirectory,
+    void Function(String line)? logger,
+  })  : _workingDirectory = workingDirectory,
+        _logger = logger;
+
   /// The detected Flutter/Dart package name from `pubspec.yaml`.
   late String projectName;
 
   /// Main entry point for code generation logic.
   ///
-  /// Takes a [jsonOrPath], [rootClass] name, [feature] name,
-  /// and [crudMethods] to generate the full layer structure.
+  /// Takes a [jsonOrPath] (or [jsonFilePath] to read strictly from a UTF-8
+  /// file), [rootClass] name, [feature] name, [crudMethods], and [options] to
+  /// generate or preview the Clean Architecture layer structure.
   ///
-  /// Throws a [GenerationException] if [feature] or [rootClass] is invalid,
-  /// a [ProjectException] if `pubspec.yaml` is missing or invalid, or a
-  /// [JsonSchemaException] if the JSON schema cannot be loaded or parsed.
-  Future<void> generate({
+  /// Returns a [GenerationResult] summarizing created, updated, and skipped
+  /// relative POSIX paths along with any warnings and the [GenerateOptions.dryRun]
+  /// flag.
+  ///
+  /// Throws a [GenerationException] if [feature], [rootClass], or schema source
+  /// flags are invalid, a [ProjectException] if `pubspec.yaml` is missing or
+  /// invalid, or a [JsonSchemaException] if the JSON schema cannot be loaded or
+  /// parsed.
+  Future<GenerationResult> generate({
     required String jsonOrPath,
     required String rootClass,
     required String feature,
     required List<String> crudMethods,
     required GenerateOptions options,
+    String? jsonFilePath,
+    String? workingDirectory,
+    void Function(String line)? logger,
   }) async {
+    final workDir =
+        workingDirectory ?? _workingDirectory ?? Directory.current.path;
+    final log = logger ?? _logger ?? CliIO().writeln;
+    final dryRun = options.dryRun;
+    final force = options.force;
+
+    final createdFiles = <String>[];
+    final updatedFiles = <String>[];
+    final skippedFiles = <String>[];
+    final warnings = <String>[];
+
+    Future<void> applyFile(
+      String relPath,
+      String content, {
+      required bool mergeable,
+      required String createdLabel,
+      String? updatedLabel,
+    }) async {
+      final posixPath = toPosixPath(relPath);
+      final fullPath = p.join(workDir, relPath);
+      final file = File(fullPath);
+
+      if (!file.existsSync()) {
+        createdFiles.add(posixPath);
+        if (!dryRun) {
+          await writeFile(fullPath, content);
+        }
+        log(dryRun
+            ? '[dry-run] Would create: $posixPath'
+            : '$createdLabel: $posixPath');
+        return;
+      }
+
+      final existing = await file.readAsString();
+      if (existing.trimRight() == content.trimRight()) {
+        skippedFiles.add(posixPath);
+        log(dryRun
+            ? '[dry-run] Would skip (unchanged): $posixPath'
+            : 'Skipped (unchanged): $posixPath');
+        return;
+      }
+
+      if (!mergeable && !force) {
+        skippedFiles.add(posixPath);
+        warnings.add(
+          'Skipped existing file (pass --force to overwrite): $posixPath',
+        );
+        log(dryRun
+            ? '[dry-run] Would skip (exists; pass --force to overwrite): $posixPath'
+            : 'Skipped (exists; pass --force to overwrite): $posixPath');
+        return;
+      }
+
+      updatedFiles.add(posixPath);
+      if (!dryRun) {
+        await writeFile(fullPath, content);
+      }
+      final label = updatedLabel ?? 'Updated';
+      log(dryRun ? '[dry-run] Would update: $posixPath' : '$label: $posixPath');
+    }
+
     final trimmedFeature = feature.trim();
     final trimmedClass = rootClass.trim();
 
@@ -74,6 +160,14 @@ class GeneratorEngine {
       );
     }
 
+    final hasJsonFile = jsonFilePath != null && jsonFilePath.trim().isNotEmpty;
+    if (hasJsonFile && jsonOrPath.trim().isNotEmpty) {
+      throw GenerationException(
+        'Options --json and --json-file are mutually exclusive.',
+        'Provide either jsonOrPath or jsonFilePath, not both.',
+      );
+    }
+
     final normalizedCrud = crudMethods
         .map((m) => m.trim().toLowerCase())
         .where((m) => m.isNotEmpty)
@@ -81,12 +175,14 @@ class GeneratorEngine {
         .toList();
 
     // Detect project name from pubspec.yaml (once)
-    projectName = detectProjectName();
-    print('Project name detected: $projectName');
+    projectName = detectProjectName(workingDirectory: workDir);
+    log('Project name detected: $projectName');
 
     // Load and parse JSON schema
-    final jsonSchema = await loadJson(jsonOrPath);
-    print('JSON schema loaded successfully.');
+    final jsonSchema = hasJsonFile
+        ? await loadJsonFile(jsonFilePath, workingDirectory: workDir)
+        : await loadJson(jsonOrPath, workingDirectory: workDir);
+    log('JSON schema loaded successfully.');
 
     // ──────────────────────────────────────────────
     // 0. Collect all nested classes
@@ -132,8 +228,12 @@ class GeneratorEngine {
 
         final entityPath =
             p.join(domainDir, 'entities', '${currentSnakeName}_entity.dart');
-        await writeFile(entityPath, entityContent);
-        print('Generated Entity: $entityPath');
+        await applyFile(
+          entityPath,
+          entityContent,
+          mergeable: false,
+          createdLabel: 'Generated Entity',
+        );
       }
     }
 
@@ -157,8 +257,12 @@ class GeneratorEngine {
 
         final modelPath =
             p.join(dataDir, 'models', '${currentSnakeName}_model.dart');
-        await writeFile(modelPath, modelContent);
-        print('Generated Model: $modelPath');
+        await applyFile(
+          modelPath,
+          modelContent,
+          mergeable: false,
+          createdLabel: 'Generated Model',
+        );
       }
     }
 
@@ -174,8 +278,12 @@ class GeneratorEngine {
       );
 
       for (final entry in useCaseFiles.entries) {
-        await writeFile(entry.key, entry.value);
-        print('Generated: ${entry.key}');
+        await applyFile(
+          entry.key,
+          entry.value,
+          mergeable: false,
+          createdLabel: 'Generated',
+        );
       }
     }
 
@@ -183,39 +291,75 @@ class GeneratorEngine {
     // 4. Repository interface
     // ──────────────────────────────────────────────
     if (options.generateRepository) {
-      await upsertRepository(
+      final repoRelPath = p.join(
+        domainDir,
+        'repositories',
+        '${snakeFeature}_repository.dart',
+      );
+      final repoContent = await buildRepositoryContent(
         projectName: projectName,
         feature: trimmedFeature,
         className: className,
         crudMethods: normalizedCrud,
+        workingDirectory: workDir,
       );
-      print('Updated/Created repository interface');
+      await applyFile(
+        repoRelPath,
+        repoContent,
+        mergeable: true,
+        createdLabel: 'Created repository interface',
+        updatedLabel: 'Updated repository interface',
+      );
     }
 
     // ──────────────────────────────────────────────
     // 5. Repository Impl
     // ──────────────────────────────────────────────
     if (options.generateRepository) {
-      await generateRepositoryImpl(
+      final repoImplRelPath = p.join(
+        dataDir,
+        'repositories',
+        '${snakeFeature}_repository_impl.dart',
+      );
+      final repoImplContent = await buildRepositoryImplContent(
         projectName: projectName,
         feature: trimmedFeature,
         className: className,
         crudMethods: normalizedCrud,
+        workingDirectory: workDir,
       );
-      print('Updated/Created repository implementation');
+      await applyFile(
+        repoImplRelPath,
+        repoImplContent,
+        mergeable: true,
+        createdLabel: 'Created repository implementation',
+        updatedLabel: 'Updated repository implementation',
+      );
     }
 
     // ──────────────────────────────────────────────
     // 6. Remote Data Source
     // ──────────────────────────────────────────────
     if (options.generateRemoteData) {
-      await generateRemoteData(
+      final remoteDataRelPath = p.join(
+        dataDir,
+        'data_sources',
+        '${snakeFeature}_remote_data.dart',
+      );
+      final remoteDataContent = await buildRemoteDataContent(
         projectName: projectName,
         feature: trimmedFeature,
         className: className,
         crudMethods: normalizedCrud,
+        workingDirectory: workDir,
       );
-      print('Updated/Created remote data source');
+      await applyFile(
+        remoteDataRelPath,
+        remoteDataContent,
+        mergeable: true,
+        createdLabel: 'Created remote data source',
+        updatedLabel: 'Updated remote data source',
+      );
     }
 
     // ──────────────────────────────────────────────
@@ -228,23 +372,29 @@ class GeneratorEngine {
         'controllers',
         '${pluralSnake}_controller.dart',
       );
+      final fullListControllerPath = p.join(workDir, listControllerPath);
 
       if (normalizedCrud.contains('list') ||
           normalizedCrud.contains('add') ||
           normalizedCrud.contains('update') ||
           normalizedCrud.contains('delete') ||
-          File(listControllerPath).existsSync()) {
+          File(fullListControllerPath).existsSync()) {
         final listController = await ControllerGenerator.generateList(
           className: className,
           feature: trimmedFeature,
           projectName: projectName,
           crudMethods: normalizedCrud,
           jsonSchema: jsonSchema,
-          controllerPath: listControllerPath,
+          controllerPath: fullListControllerPath,
         );
 
-        await writeFile(listControllerPath, listController);
-        print('Generated/Updated: $listControllerPath');
+        await applyFile(
+          listControllerPath,
+          listController,
+          mergeable: true,
+          createdLabel: 'Generated',
+          updatedLabel: 'Updated',
+        );
       }
 
       // For single item controller (get/update)
@@ -253,21 +403,27 @@ class GeneratorEngine {
         'controllers',
         '${snakeClass}_controller.dart',
       );
+      final fullSingleControllerPath = p.join(workDir, singleControllerPath);
 
       if (normalizedCrud.contains('get') ||
           normalizedCrud.contains('update') ||
-          File(singleControllerPath).existsSync()) {
+          File(fullSingleControllerPath).existsSync()) {
         final singleController = await ControllerGenerator.generateSingle(
           className: className,
           feature: trimmedFeature,
           projectName: projectName,
           crudMethods: normalizedCrud,
           jsonSchema: jsonSchema,
-          controllerPath: singleControllerPath,
+          controllerPath: fullSingleControllerPath,
         );
 
-        await writeFile(singleControllerPath, singleController);
-        print('Generated/Updated: $singleControllerPath');
+        await applyFile(
+          singleControllerPath,
+          singleController,
+          mergeable: true,
+          createdLabel: 'Generated',
+          updatedLabel: 'Updated',
+        );
       }
     }
 
@@ -285,8 +441,12 @@ class GeneratorEngine {
         );
         final listPagePath =
             p.join(presentationDir, 'pages', '${pluralSnake}_screen.dart');
-        await writeFile(listPagePath, listPage);
-        print('Generated: $listPagePath');
+        await applyFile(
+          listPagePath,
+          listPage,
+          mergeable: false,
+          createdLabel: 'Generated',
+        );
       }
 
       if (normalizedCrud.contains('get')) {
@@ -299,8 +459,12 @@ class GeneratorEngine {
         );
         final singlePagePath =
             p.join(presentationDir, 'pages', '${snakeClass}_screen.dart');
-        await writeFile(singlePagePath, singlePage);
-        print('Generated: $singlePagePath');
+        await applyFile(
+          singlePagePath,
+          singlePage,
+          mergeable: false,
+          createdLabel: 'Generated',
+        );
       }
 
       if (normalizedCrud.contains('add')) {
@@ -311,8 +475,12 @@ class GeneratorEngine {
         );
         final addPagePath =
             p.join(presentationDir, 'pages', 'add_${snakeClass}_screen.dart');
-        await writeFile(addPagePath, addPage);
-        print('Generated: $addPagePath');
+        await applyFile(
+          addPagePath,
+          addPage,
+          mergeable: false,
+          createdLabel: 'Generated',
+        );
       }
 
       if (normalizedCrud.contains('update')) {
@@ -324,8 +492,12 @@ class GeneratorEngine {
         );
         final editPagePath =
             p.join(presentationDir, 'pages', 'edit_${snakeClass}_screen.dart');
-        await writeFile(editPagePath, editPage);
-        print('Generated: $editPagePath');
+        await applyFile(
+          editPagePath,
+          editPage,
+          mergeable: false,
+          createdLabel: 'Generated',
+        );
       }
 
       // Delete Dialog (used by list screen)
@@ -340,8 +512,12 @@ class GeneratorEngine {
           'widgets',
           'delete_${snakeClass}_dialog.dart',
         );
-        await writeFile(dialogPath, dialog);
-        print('Generated: $dialogPath');
+        await applyFile(
+          dialogPath,
+          dialog,
+          mergeable: false,
+          createdLabel: 'Generated',
+        );
       }
     }
 
@@ -354,8 +530,12 @@ class GeneratorEngine {
       );
       final formPath =
           p.join(presentationDir, 'widgets', '${snakeClass}_form.dart');
-      await writeFile(formPath, formContent);
-      print('Generated: $formPath');
+      await applyFile(
+        formPath,
+        formContent,
+        mergeable: false,
+        createdLabel: 'Generated',
+      );
     }
 
     // ──────────────────────────────────────────────
@@ -365,15 +545,21 @@ class GeneratorEngine {
       // Feature routes file
       final routesPath =
           p.join(baseDir, 'routes', '${snakeFeature}_routes.dart');
+      final fullRoutesPath = p.join(workDir, routesPath);
       final routesContent = generateFeatureRoutes(
         className: className,
         feature: trimmedFeature,
         projectName: projectName,
         crudMethods: normalizedCrud,
-        routesFilePath: routesPath,
+        routesFilePath: fullRoutesPath,
       );
-      await writeFile(routesPath, routesContent);
-      print('Generated/Updated: $routesPath');
+      await applyFile(
+        routesPath,
+        routesContent,
+        mergeable: true,
+        createdLabel: 'Generated',
+        updatedLabel: 'Updated',
+      );
 
       // Update core app_routes.dart
       final appRoutesPath = p.join('lib', 'core', 'routes', 'app_routes.dart');
@@ -382,19 +568,31 @@ class GeneratorEngine {
         feature: trimmedFeature,
         projectName: projectName,
         crudMethods: normalizedCrud,
+        workingDirectory: workDir,
       );
-      await writeFile(appRoutesPath, appRoutesContent);
-      print('Updated: $appRoutesPath');
+      await applyFile(
+        appRoutesPath,
+        appRoutesContent,
+        mergeable: true,
+        createdLabel: 'Created',
+        updatedLabel: 'Updated',
+      );
 
       // Update app_pages.dart
       final appPagesPath = p.join('lib', 'core', 'routes', 'app_pages.dart');
       final appPagesContent = generateFeatureAppPages(
         feature: trimmedFeature,
         projectName: projectName,
-        routesFilePath: routesPath,
+        routesFilePath: fullRoutesPath,
+        workingDirectory: workDir,
       );
-      await writeFile(appPagesPath, appPagesContent);
-      print('Updated: $appPagesPath');
+      await applyFile(
+        appPagesPath,
+        appPagesContent,
+        mergeable: true,
+        createdLabel: 'Created',
+        updatedLabel: 'Updated',
+      );
     }
 
     // ──────────────────────────────────────────────
@@ -403,20 +601,36 @@ class GeneratorEngine {
     if (options.generateBindings) {
       final bindingPath =
           p.join(presentationDir, 'bindings', '${snakeFeature}_binding.dart');
+      final fullBindingPath = p.join(workDir, bindingPath);
       final bindingContent = await BindingGenerator.generate(
         projectName: projectName,
         feature: trimmedFeature,
         model: className,
         newCrudMethods: normalizedCrud,
-        bindingFilePath: bindingPath,
+        bindingFilePath: fullBindingPath,
       );
-      await writeFile(bindingPath, bindingContent);
-      print('Generated/Updated: $bindingPath');
+      await applyFile(
+        bindingPath,
+        bindingContent,
+        mergeable: true,
+        createdLabel: 'Generated',
+        updatedLabel: 'Updated',
+      );
     }
 
-    print('\nGeneration completed!');
-    print('Feature: $trimmedFeature');
-    print('Class: $className');
-    print('CRUD methods: ${normalizedCrud.join(', ')}');
+    log(dryRun
+        ? '\nDry run completed (no files written).'
+        : '\nGeneration completed!');
+    log('Feature: $trimmedFeature');
+    log('Class: $className');
+    log('CRUD methods: ${normalizedCrud.join(', ')}');
+
+    return GenerationResult(
+      createdFiles: createdFiles,
+      updatedFiles: updatedFiles,
+      skippedFiles: skippedFiles,
+      warnings: warnings,
+      dryRun: dryRun,
+    );
   }
 }

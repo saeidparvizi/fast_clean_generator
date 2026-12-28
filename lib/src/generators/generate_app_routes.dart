@@ -10,6 +10,7 @@ String generateAppRoutes({
   required String feature,
   required String projectName,
   required List<String> crudMethods,
+  String? workingDirectory,
 }) {
   final pascalModel = toPascal(className);
   final camelModel = toCamel(className);
@@ -18,7 +19,10 @@ String generateAppRoutes({
 
   final pluralSnake = toSnakeFromName(pluralize(pascalModel));
 
-  final appRoutesPath = p.join('lib', 'core', 'routes', 'app_routes.dart');
+  final relAppRoutesPath = p.join('lib', 'core', 'routes', 'app_routes.dart');
+  final appRoutesPath = workingDirectory != null
+      ? p.join(workingDirectory, relAppRoutesPath)
+      : relAppRoutesPath;
 
   final file = File(appRoutesPath);
   String existingContent = '';

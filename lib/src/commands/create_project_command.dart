@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
+import '../helpers/cli_io.dart';
 import '../helpers/naming_helpers.dart';
 import '../helpers/terminal_style.dart';
 import 'init_project_command.dart';
@@ -17,10 +18,17 @@ typedef ProcessRunner = Future<ProcessResult> Function(
 /// project directory.
 typedef InitProjectRunner = Future<void> Function();
 
+/// Function signature for initializing Clean Architecture in [targetDir]
+/// without mutating [Directory.current].
+typedef InitProjectDirRunner = Future<void> Function(String targetDir);
+
 /// Creates a new Flutter project and initializes it with Clean Architecture.
 class CreateProjectCommand extends Command<void> {
   final ProcessRunner _processRunner;
-  final InitProjectRunner _initRunner;
+  final InitProjectRunner? _initRunner;
+  final InitProjectDirRunner? _initDirRunner;
+  final String? _workingDirectory;
+  final CliIO _io;
 
   @override
   String get name => 'create';
@@ -34,13 +42,25 @@ class CreateProjectCommand extends Command<void> {
 
   /// Creates a [CreateProjectCommand] and registers its CLI options.
   ///
-  /// Optional [processRunner] and [initRunner] callbacks can be supplied for
-  /// testing without invoking the real `flutter` binary.
+  /// Optional [processRunner], [initDirRunner], [initRunner],
+  /// [workingDirectory], and [io] callbacks can be supplied for testing
+  /// without invoking the real `flutter` binary or mutating global state.
   CreateProjectCommand({
     ProcessRunner? processRunner,
     InitProjectRunner? initRunner,
-  })  : _processRunner = processRunner ?? Process.run,
-        _initRunner = initRunner ?? (() => InitProjectCommand().run()) {
+    InitProjectDirRunner? initDirRunner,
+    String? workingDirectory,
+    CliIO? io,
+  })  : _processRunner = processRunner ??
+            ((exe, args) => Process.run(
+                  exe,
+                  args,
+                  workingDirectory: workingDirectory ?? Directory.current.path,
+                )),
+        _initRunner = initRunner,
+        _initDirRunner = initDirRunner,
+        _workingDirectory = workingDirectory,
+        _io = io ?? CliIO() {
     argParser.addOption(
       'org',
       abbr: 'o',
@@ -54,27 +74,29 @@ class CreateProjectCommand extends Command<void> {
   Future<void> run() async {
     final rest = argResults?.rest ?? const [];
     if (rest.isEmpty) {
-      stderr.writeln(TerminalStyle.error('✕ Please provide a project name.'));
-      stderr.writeln(TerminalStyle.info('Example: fcg create my_awesome_app'));
-      exitCode = 1;
+      _io.writeError(TerminalStyle.error('✕ Please provide a project name.'));
+      _io.writeError(TerminalStyle.info('Example: fcg create my_awesome_app'));
+      _io.setExitCode(1);
       return;
     }
 
     final projectName = rest.first.trim();
     if (!isValidDartPackageName(projectName)) {
-      stderr.writeln(
+      _io.writeError(
         TerminalStyle.error(
           '✕ Invalid project name "$projectName". Use lowercase snake_case '
           '(e.g., my_awesome_app).',
         ),
       );
-      exitCode = 1;
+      _io.setExitCode(1);
       return;
     }
 
     final org = argResults?['org'] as String?;
 
-    print(TerminalStyle.bold('🏗️ Creating Flutter project: $projectName...'));
+    _io.writeln(
+      TerminalStyle.bold('🏗️ Creating Flutter project: $projectName...'),
+    );
 
     // 1. Run flutter create
     final flutterArgs = ['create', projectName];
@@ -85,42 +107,52 @@ class CreateProjectCommand extends Command<void> {
     final result = await _processRunner('flutter', flutterArgs);
 
     if (result.exitCode != 0) {
-      stderr.writeln(TerminalStyle.error('✕ Flutter create failed:'));
-      stderr.writeln(result.stderr);
-      exitCode = 1;
+      _io.writeError(TerminalStyle.error('✕ Flutter create failed:'));
+      _io.writeError('${result.stderr}');
+      _io.setExitCode(1);
       return;
     }
 
-    print(TerminalStyle.success('✓ Flutter project created.'));
+    _io.writeln(TerminalStyle.success('✓ Flutter project created.'));
 
-    // 2. Change directory to the new project safely and restore afterwards
-    final previousDir = Directory.current;
-    final targetDir = Directory(p.join(previousDir.path, projectName));
+    // 2. Resolve the created project directory without mutating cwd when possible
+    final baseDir = _workingDirectory ?? Directory.current.path;
+    final targetDir = Directory(p.join(baseDir, projectName));
     if (!targetDir.existsSync()) {
-      stderr.writeln(
+      _io.writeError(
         TerminalStyle.error(
           '✕ Created project directory not found: ${targetDir.path}',
         ),
       );
-      exitCode = 1;
+      _io.setExitCode(1);
       return;
     }
 
-    try {
-      Directory.current = targetDir;
-
-      // 3. Run the Init logic
-      print(
-        TerminalStyle.bold('\n🛠️ Initializing Clean Architecture layers...'),
-      );
-      await _initRunner();
-    } finally {
-      Directory.current = previousDir;
+    _io.writeln(
+      TerminalStyle.bold('\n🛠️ Initializing Clean Architecture layers...'),
+    );
+    final initDirRunner = _initDirRunner;
+    final initRunner = _initRunner;
+    if (initDirRunner != null) {
+      await initDirRunner(targetDir.path);
+    } else if (initRunner != null) {
+      final previousDir = Directory.current;
+      try {
+        Directory.current = targetDir;
+        await initRunner();
+      } finally {
+        Directory.current = previousDir;
+      }
+    } else {
+      await InitProjectCommand(
+        workingDirectory: targetDir.path,
+        io: _io,
+      ).run();
     }
 
-    print(TerminalStyle.success('\n🌟 Your project is ready!'));
-    print(TerminalStyle.info('Next steps:'));
-    print('  1. cd $projectName');
-    print('  2. fcg generate');
+    _io.writeln(TerminalStyle.success('\n🌟 Your project is ready!'));
+    _io.writeln(TerminalStyle.info('Next steps:'));
+    _io.writeln('  1. cd $projectName');
+    _io.writeln('  2. fcg generate');
   }
 }

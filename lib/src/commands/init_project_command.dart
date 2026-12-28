@@ -4,12 +4,16 @@ import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
 import '../generators/core_generators.dart';
+import '../helpers/cli_io.dart';
 import '../helpers/file_helpers.dart';
 import '../helpers/project_helpers.dart';
 import '../helpers/terminal_style.dart';
 
 /// Initializes an existing Flutter project with Clean Architecture scaffolding.
 class InitProjectCommand extends Command<void> {
+  final String? _workingDirectory;
+  final CliIO _io;
+
   @override
   String get name => 'init';
 
@@ -18,7 +22,14 @@ class InitProjectCommand extends Command<void> {
       'Initializes a new Flutter project with Clean Architecture structure and core files.';
 
   /// Creates an [InitProjectCommand] and registers its CLI options.
-  InitProjectCommand() {
+  ///
+  /// Optional [workingDirectory] and [io] adapters can be provided for
+  /// isolated testing without mutating global process state.
+  InitProjectCommand({
+    String? workingDirectory,
+    CliIO? io,
+  })  : _workingDirectory = workingDirectory,
+        _io = io ?? CliIO() {
     argParser.addOption(
       'http',
       abbr: 'n',
@@ -30,37 +41,41 @@ class InitProjectCommand extends Command<void> {
 
   @override
   Future<void> run() async {
-    print(
+    final rootDir = _workingDirectory ?? Directory.current.path;
+
+    _io.writeln(
       TerminalStyle.bold('🚀 Initializing Clean Architecture Structure...'),
     );
 
-    final projectName = detectProjectName();
-    print(TerminalStyle.info('Project Name: $projectName'));
+    final projectName = detectProjectName(workingDirectory: rootDir);
+    _io.writeln(TerminalStyle.info('Project Name: $projectName'));
 
     final httpLibrary = argResults?['http'] as String? ?? 'get';
-    print(
+    _io.writeln(
       TerminalStyle.info('Networking Library: ${httpLibrary.toUpperCase()}'),
     );
 
     // 1. Create Core Directories
-    _createDirectories();
+    _createDirectories(rootDir);
 
     // 2. Create Core Files
-    await _createCoreFiles(httpLibrary);
+    await _createCoreFiles(rootDir, httpLibrary);
 
     // 3. Update pubspec.yaml dependencies
-    await _updatePubspec(httpLibrary);
+    await _updatePubspec(rootDir, httpLibrary);
 
-    print(TerminalStyle.success('\n✅ Project initialized successfully!'));
-    print(TerminalStyle.info('Run "flutter pub get" to install dependencies.'));
-    print(
+    _io.writeln(TerminalStyle.success('\n✅ Project initialized successfully!'));
+    _io.writeln(
+      TerminalStyle.info('Run "flutter pub get" to install dependencies.'),
+    );
+    _io.writeln(
       TerminalStyle.info(
         'Then you can start generating features using "fcg generate"',
       ),
     );
   }
 
-  void _createDirectories() {
+  void _createDirectories(String rootDir) {
     final dirs = [
       p.join('lib', 'core', 'data', 'network'),
       p.join('lib', 'core', 'exceptions'),
@@ -74,15 +89,15 @@ class InitProjectCommand extends Command<void> {
       p.join('lib', 'features'),
     ];
 
-    print(TerminalStyle.info('\n📂 Creating Directories...'));
+    _io.writeln(TerminalStyle.info('\n📂 Creating Directories...'));
     for (final dir in dirs) {
-      Directory(dir).createSync(recursive: true);
-      print('  ✓ Created: $dir');
+      Directory(p.join(rootDir, dir)).createSync(recursive: true);
+      _io.writeln('  ✓ Created: $dir');
     }
   }
 
-  Future<void> _createCoreFiles(String httpLibrary) async {
-    print(TerminalStyle.info('\n📄 Generating Core Files...'));
+  Future<void> _createCoreFiles(String rootDir, String httpLibrary) async {
+    _io.writeln(TerminalStyle.info('\n📄 Generating Core Files...'));
 
     final files = {
       p.join('lib', 'core', 'exceptions', 'failure.dart'):
@@ -121,36 +136,41 @@ class InitProjectCommand extends Command<void> {
     };
 
     for (final entry in files.entries) {
-      final file = File(entry.key);
+      final fullPath = p.join(rootDir, entry.key);
+      final file = File(fullPath);
       if (file.existsSync()) {
-        print(
+        _io.writeln(
           TerminalStyle.warning(
             '  ⚠ Skipped (Already exists): ${entry.key}',
           ),
         );
         continue;
       }
-      await writeFile(entry.key, entry.value);
-      print(TerminalStyle.success('  ✓ Generated: ${entry.key}'));
+      await writeFile(fullPath, entry.value);
+      _io.writeln(TerminalStyle.success('  ✓ Generated: ${entry.key}'));
     }
 
     // Special handling for main.dart (overwrite default Flutter counter app)
     final mainDartPath = p.join('lib', 'main.dart');
-    await writeFile(mainDartPath, CoreGenerator.generateMainDart());
-    print(
+    await writeFile(
+      p.join(rootDir, mainDartPath),
+      CoreGenerator.generateMainDart(),
+    );
+    _io.writeln(
       TerminalStyle.success(
         '  ✓ Updated: $mainDartPath (Set up GetMaterialApp)',
       ),
     );
   }
 
-  Future<void> _updatePubspec(String httpLibrary) async {
-    print(TerminalStyle.info('\n📦 Updating pubspec.yaml dependencies...'));
+  Future<void> _updatePubspec(String rootDir, String httpLibrary) async {
+    _io.writeln(
+        TerminalStyle.info('\n📦 Updating pubspec.yaml dependencies...'));
 
-    final file = File('pubspec.yaml');
+    final file = File(p.join(rootDir, 'pubspec.yaml'));
     if (!file.existsSync()) {
-      stderr.writeln(TerminalStyle.error('✕ pubspec.yaml not found!'));
-      exitCode = 1;
+      _io.writeError(TerminalStyle.error('✕ pubspec.yaml not found!'));
+      _io.setExitCode(1);
       return;
     }
 
@@ -208,7 +228,7 @@ class InitProjectCommand extends Command<void> {
           dependenciesLineIndex + insertOffset,
           '  ${entry.key}: ${entry.value}',
         );
-        print('  + Added dependency: ${entry.key}');
+        _io.writeln('  + Added dependency: ${entry.key}');
         changed = true;
         insertOffset++;
       }
@@ -216,9 +236,9 @@ class InitProjectCommand extends Command<void> {
 
     if (changed) {
       await file.writeAsString('${lines.join('\n')}\n');
-      print(TerminalStyle.success('  ✓ pubspec.yaml updated.'));
+      _io.writeln(TerminalStyle.success('  ✓ pubspec.yaml updated.'));
     } else {
-      print('  ℹ️ Dependencies already exist.');
+      _io.writeln('  ℹ️ Dependencies already exist.');
     }
   }
 }

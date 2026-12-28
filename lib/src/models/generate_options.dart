@@ -36,10 +36,22 @@ class GenerateOptions {
   /// Whether to generate Route definitions.
   final bool generateRoute;
 
+  /// Whether to preview planned file operations without modifying disk.
+  final bool dryRun;
+
+  /// Whether to explicitly overwrite existing non-incremental generated files.
+  ///
+  /// When `false`, existing non-incremental files (entities, models, use cases,
+  /// pages, delete dialogs, and forms) are skipped to protect manual edits,
+  /// while incremental files (repositories, data sources, controllers, routes,
+  /// and bindings) continue to merge safely.
+  final bool force;
+
   /// Creates a [GenerateOptions] configuration.
   ///
-  /// All layer toggles default to `true`, and [crudMethods] defaults to all
-  /// five operations (`list`, `get`, `add`, `update`, `delete`).
+  /// All layer toggles default to `true`, [crudMethods] defaults to all five
+  /// operations (`list`, `get`, `add`, `update`, `delete`), and both [dryRun]
+  /// and [force] default to `false`.
   GenerateOptions({
     this.crudMethods = const ['list', 'get', 'add', 'update', 'delete'],
     this.generateEntity = true,
@@ -52,5 +64,7 @@ class GenerateOptions {
     this.generatePage = true,
     this.generateForm = true,
     this.generateRoute = true,
+    this.dryRun = false,
+    this.force = false,
   });
 }
