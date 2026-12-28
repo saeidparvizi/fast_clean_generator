@@ -4,24 +4,39 @@
     <vendor email="saeidparvizi@gmail.com" url="https://github.com/saeidparvizi">Saeid Parvizi</vendor>
 
     <description><![CDATA[
-    Multi-stack AI-native code generator for Flutter Clean Architecture supporting <b>GetX</b>, <b>BLoC / Cubit</b> (with Dart 3 sealed states &amp; <code>get_it</code>), and zero-codegen <b>Riverpod</b> (<code>AsyncNotifier</code> + <code>go_router</code>).<br><br>
-    <b>Important Requirement:</b><br>
-    Install or update the CLI package:<br>
-    <code>dart pub global activate fast_clean_generator</code><br><br>
-    <b>Key Features:</b>
+    Flutter Clean Architecture generator for BLoC, Cubit, Riverpod 3, and GetX—with Dry-Run preview, Agent Skills (<code>fcg ai-init</code>), and built-in MCP server (<code>fcg mcp</code>).<br><br>
+    <b>Multi-Stack Support:</b>
     <ul>
-        <li>Multi-stack initialization (<code>fcg init</code>) for GetX, BLoC, Cubit, and Riverpod with <code>fcg.yaml</code> config</li>
-        <li>Auto-detected State Management dropdown in Generate Feature dialog</li>
-        <li>Recursive Class Generation for deep JSON schemas</li>
-        <li>Safe shell-free CLI execution with UTF-8 <code>--json-file</code> temp schemas</li>
-        <li>Dry-Run Preview tree and one-click Copy CLI Command for AI prompts</li>
-        <li>Structured <code>--json-output</code> notifications and auto-open of newly created files</li>
-        <li>Stack-aware <code>fcg ai-init</code> setup for Agent Skills, Cursor rules, <code>AGENTS.md</code>, and Copilot instructions</li>
-        <li>Granular control over component generation (Entity, Model, Repository, etc.)</li>
+        <li><b>BLoC &amp; Cubit:</b> Canonical <code>part</code> / <code>part of</code> Dart 3 sealed events/states, <code>get_it</code> DI, and <code>go_router</code> with conditional reload.</li>
+        <li><b>Riverpod (2.x &amp; 3.x):</b> Zero-codegen <code>AsyncNotifier</code> with <code>ref.invalidateSelf()</code>, pure <code>Provider</code> DI, and <code>go_router</code>.</li>
+        <li><b>GetX:</b> Full v1.x-compatible controllers, bindings, <code>GetPage</code> routes, and <code>Dio</code> or <code>GetConnect</code> networking.</li>
     </ul>
+    <b>AI-Native Workflow:</b>
+    <ul>
+        <li><b>Agent Skills (<code>fcg ai-init</code>):</b> One-click setup for <code>SKILL.md</code>, Cursor rules (<code>.mdc</code>), <code>AGENTS.md</code>, and GitHub Copilot instructions tailored to your stack.</li>
+        <li><b>Built-in MCP Server (<code>fcg mcp</code>):</b> Zero-dependency JSON-RPC 2.0 stdio server exposing deterministic inspect, init, generate, and AI-setup tools.</li>
+    </ul>
+    <b>IDE Productivity Features:</b>
+    <ul>
+        <li><b>Project Initialization (<code>fcg init</code>):</b> Scaffold core Clean Architecture layers, <code>fcg.yaml</code>, and dependencies with compatible HTTP client gating.</li>
+        <li><b>Dry-Run Preview:</b> Non-destructive tree preview before writing files, plus one-click Copy CLI Command for terminals and AI prompts.</li>
+        <li><b>Web-Safe GoRouter:</b> Missing-data fallback view with Back navigation on <code>Edit*Screen</code> after browser refreshes.</li>
+        <li><b>Cross-Platform GUI PATH Discovery:</b> Automatically resolves <code>fast_clean_generator</code> / <code>fcg</code> / <code>dart</code> from login <code>PATH</code> and pub-cache bin directories on macOS, Linux, and Windows.</li>
+    </ul>
+    <b>Quick Start:</b><br>
+    Install or update the CLI: <code>dart pub global activate fast_clean_generator</code><br>
+    Links: <a href="https://pub.dev/packages/fast_clean_generator">pub.dev</a> · <a href="https://github.com/saeidparvizi/fast_clean_generator">GitHub</a> · <a href="https://github.com/saeidparvizi/fast_clean_generator/issues">Issues</a>
     ]]></description>
 
     <change-notes><![CDATA[
+    <h3>2.0.2</h3>
+    <ul>
+        <li><b>Safe Nested Entity Serialization:</b> Added recursive <code>Model.fromEntity(...)</code> factories, pattern-matched <code>toJson()</code> handling both <code>Model</code> and raw <code>Entity</code> instances, and switched GetX, BLoC/Cubit, and Riverpod mutation payloads to <code>Model.fromEntity(...).toJson()</code>.</li>
+        <li><b>Runtime JSON Coercion &amp; Key Safety:</b> Safe <code>num</code>-to-<code>double</code>/<code>int</code> casts, mixed numeric list promotion, <code>Map&lt;String, dynamic&gt;.from(...)</code> wrapping, sanitized <code>toSnakeFromKey</code>, and rejection of empty-identifier nested keys.</li>
+        <li><b><code>flutter_lints 6.0.0</code> Clean Output:</b> Zero errors, warnings, or infos across all 5 real Flutter 3.47.9 stacks (including BLoC 9.1.2, Riverpod 3.5.0, GoRouter 18.2.1, GetIt 9.3.0, and Equatable 3.0.0).</li>
+        <li><b>DI Merge &amp; MCP Hardening:</b> Word-boundary UseCase param checks in GetX/<code>get_it</code> DI merging and <code>runZoned</code> stdout isolation in <code>fcg mcp</code>.</li>
+        <li><b>Android Studio / JetBrains Reliability:</b> Fixed modal Dry-Run Preview callback hang (<code>ModalityState.current()</code>), enriched GUI <code>PATH</code> discovery with <code>user.home</code> fallback, moved stack detection and file selection off EDT, switched actions to cancelable <code>Task.Backgroundable</code> with 60s kill-on-timeout, removed <code>deleteOnExit()</code> leaks, and prioritized v2 files on auto-open.</li>
+    </ul>
     <h3>2.0.1</h3>
     <ul>
         <li><b>Riverpod 3 Compatibility:</b> Replaced removed <code>state.valueOrNull</code> mutations with <code>ref.invalidateSelf()</code> and renamed <code>apiProviderProvider</code> to <code>apiClientProvider</code>.</li>
