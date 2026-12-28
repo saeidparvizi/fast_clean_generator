@@ -1,10 +1,12 @@
-import 'dart:io';
+import 'dart:convert';
 
 import 'package:args/command_runner.dart';
 import 'package:fast_clean_generator/src/exceptions/generator_exception.dart';
 import 'package:fast_clean_generator/src/generate_code.dart';
 import 'package:fast_clean_generator/src/models/generate_options.dart';
 
+import '../helpers/cli_io.dart';
+import '../helpers/json_output.dart';
 import '../helpers/naming_helpers.dart';
 import '../helpers/terminal_style.dart';
 
@@ -18,6 +20,9 @@ class GenerateCodeCommand extends Command<void> {
     'delete',
   ];
 
+  final String? _workingDirectory;
+  final CliIO _io;
+
   @override
   String get name => 'generate';
 
@@ -26,11 +31,23 @@ class GenerateCodeCommand extends Command<void> {
       'Generates Flutter code based on a JSON schema with interactive prompts.';
 
   /// Creates a [GenerateCodeCommand] and registers its CLI flags and options.
-  GenerateCodeCommand() {
+  ///
+  /// Optional [workingDirectory] and [io] adapters can be provided for
+  /// isolated testing without mutating global process state.
+  GenerateCodeCommand({
+    String? workingDirectory,
+    CliIO? io,
+  })  : _workingDirectory = workingDirectory,
+        _io = io ?? CliIO() {
     argParser.addOption(
       'json',
       abbr: 'j',
       help: 'The JSON file path or JSON string.',
+    );
+    argParser.addOption(
+      'json-file',
+      help:
+          'Read the JSON schema strictly from a UTF-8 file path (mutually exclusive with --json).',
     );
     argParser.addOption(
       'feature',
@@ -57,210 +74,368 @@ class GenerateCodeCommand extends Command<void> {
       help: 'Run without interactive prompts.',
       negatable: false,
     );
+    argParser.addFlag(
+      'dry-run',
+      help:
+          'Validate inputs and report files that would be created, updated, or skipped without modifying disk.',
+      negatable: false,
+    );
+    argParser.addFlag(
+      'force',
+      help:
+          'Overwrite existing non-incremental generated files (entities, models, use cases, pages, dialogs, and forms).',
+      negatable: false,
+    );
+    argParser.addFlag(
+      'json-output',
+      help:
+          'Emit a single strictly valid JSON object to stdout without ANSI codes or banner text.',
+      negatable: false,
+    );
   }
 
   @override
   Future<void> run() async {
     final isHeadless = argResults?['headless'] as bool? ?? false;
+    final dryRun = argResults?['dry-run'] as bool? ?? false;
+    final force = argResults?['force'] as bool? ?? false;
+    final isJsonOutput = argResults?['json-output'] as bool? ?? false;
+    final nonInteractive = isHeadless || isJsonOutput;
 
-    if (!isHeadless) {
-      print(
+    String? featureName = (argResults?['feature'] as String?)?.trim();
+    String? rootClass = (argResults?['class'] as String?)?.trim();
+
+    if (!isHeadless && !isJsonOutput) {
+      _io.writeln(
         TerminalStyle.bold(
           r'  _____           _     _____ _                       ',
         ),
       );
-      print(
+      _io.writeln(
         TerminalStyle.bold(
           r' |  ___|         | |   /  __ \ |                      ',
         ),
       );
-      print(
+      _io.writeln(
         TerminalStyle.bold(
           r' | |__  __ _ ___| |_  | /  \/ | ___  __ _ _ __       ',
         ),
       );
-      print(
+      _io.writeln(
         TerminalStyle.bold(
           r' |  __|/ _` / __| __| | |   | |/ _ \/ _` | ' "'" r'_ \      ',
         ),
       );
-      print(
+      _io.writeln(
         TerminalStyle.bold(
           r' | |  | (_| \__ \ |_  | \__/\ |  __/ (_| | | | |     ',
         ),
       );
-      print(
+      _io.writeln(
         TerminalStyle.bold(
           r' |_|   \__,_|___/\__|  \____/_|\___|\__,_|_| |_|     ',
         ),
       );
-      print('');
-      print(
+      _io.writeln();
+      _io.writeln(
         TerminalStyle.bold(
           '   F A S T   C L E A N   G E N E R A T O R  [V$kGeneratorVersion]',
         ),
       );
-      print('');
+      _io.writeln();
     }
-
-    // 1. JSON Schema
-    String? jsonOrPath = argResults?['json'] as String?;
-
-    // In some shell environments, surrounding single quotes may be preserved
-    if (jsonOrPath != null &&
-        jsonOrPath.length >= 2 &&
-        jsonOrPath.startsWith("'") &&
-        jsonOrPath.endsWith("'")) {
-      jsonOrPath = jsonOrPath.substring(1, jsonOrPath.length - 1);
-    }
-
-    if (jsonOrPath == null || jsonOrPath.trim().isEmpty) {
-      if (isHeadless) {
-        // Default to schema.json in headless mode instead of throwing error
-        jsonOrPath = 'tool/schema.json';
-      } else {
-        jsonOrPath = await _promptInput(
-          'Enter the JSON file path or JSON string',
-          required: false,
-          defaultValue: 'tool/schema.json',
-        );
-      }
-    }
-
-    // 2. Feature Name
-    String? featureName = (argResults?['feature'] as String?)?.trim();
-    if (featureName == null || featureName.isEmpty) {
-      if (isHeadless) {
-        throw GenerationException(
-          'Missing required --feature argument in headless mode.',
-        );
-      }
-      featureName = await _promptInput(
-        'Enter the feature name (camelCase, e.g., booking)',
-        validator: (v) => isValidIdentifierInput(v) && v == toCamel(v),
-        errorMessage: 'Invalid camelCase format. Example: booking',
-        required: true,
-      );
-    } else if (!isValidIdentifierInput(featureName)) {
-      throw GenerationException(
-        'Invalid --feature value "$featureName". Use letters, digits, '
-        'underscores, or hyphens starting with a letter.',
-      );
-    }
-
-    // 3. Root Class
-    String? rootClass = (argResults?['class'] as String?)?.trim();
-    if (rootClass == null || rootClass.isEmpty) {
-      if (isHeadless) {
-        throw GenerationException(
-          'Missing required --class argument in headless mode.',
-        );
-      }
-      rootClass = await _promptInput(
-        'Enter the root class name (PascalCase, e.g., Payment)',
-        validator: (v) => isValidIdentifierInput(v) && v == toPascal(v),
-        errorMessage: 'Invalid PascalCase format. Example: Payment',
-        required: true,
-      );
-    } else if (!isValidIdentifierInput(rootClass)) {
-      throw GenerationException(
-        'Invalid --class value "$rootClass". Use letters, digits, '
-        'underscores, or hyphens starting with a letter.',
-      );
-    }
-
-    // 4. CRUD Methods
-    List<String> crudMethods;
-    final crudArg = argResults?['crud'] as String?;
-    if (crudArg != null && crudArg.trim().isNotEmpty) {
-      final parsed = crudArg
-          .split(',')
-          .map((e) => e.trim().toLowerCase())
-          .where((e) => e.isNotEmpty)
-          .toSet()
-          .toList();
-      if (parsed.isEmpty) {
-        throw GenerationException(
-          'The --crud option must specify at least one valid operation: '
-          '${_validCrudMethods.join(', ')}.',
-        );
-      }
-      final invalid =
-          parsed.where((m) => !_validCrudMethods.contains(m)).toList();
-      if (invalid.isNotEmpty) {
-        throw GenerationException(
-          'Invalid CRUD method(s): ${invalid.join(', ')}.',
-          'Allowed values: ${_validCrudMethods.join(', ')}.',
-        );
-      }
-      crudMethods = parsed;
-    } else {
-      if (isHeadless) {
-        crudMethods = List<String>.from(_validCrudMethods);
-      } else {
-        crudMethods = await _promptCrudMethods();
-      }
-    }
-
-    // 5. Components Options
-    GenerateOptions options;
-    final componentsArg = argResults?['components'] as String?;
-    if (componentsArg != null && componentsArg.trim().isNotEmpty) {
-      final comps = componentsArg
-          .split(',')
-          .map((e) => e.trim().toLowerCase())
-          .where((e) => e.isNotEmpty)
-          .toSet();
-      final all = comps.contains('all');
-      options = GenerateOptions(
-        crudMethods: crudMethods,
-        generateEntity: all || comps.contains('entity'),
-        generateModel: all || comps.contains('model'),
-        generateUseCases:
-            all || comps.contains('usecase') || comps.contains('usecases'),
-        generateRepository: all || comps.contains('repository'),
-        generateBindings:
-            all || comps.contains('binding') || comps.contains('bindings'),
-        generateRemoteData:
-            all || comps.contains('remotedata') || comps.contains('data'),
-        generateController: all || comps.contains('controller'),
-        generatePage: all || comps.contains('page'),
-        generateForm: all || comps.contains('form'),
-        generateRoute: all || comps.contains('route'),
-      );
-    } else {
-      if (isHeadless) {
-        options = GenerateOptions(crudMethods: crudMethods);
-      } else {
-        options = _promptGenerationOptions(crudMethods);
-      }
-    }
-
-    print(TerminalStyle.info('⏳ Starting code generation...'));
 
     try {
-      final engine = GeneratorEngine();
-      await engine.generate(
+      // 1. JSON Schema source (--json vs --json-file)
+      final jsonWasParsed = argResults?.wasParsed('json') ?? false;
+      final jsonFileWasParsed = argResults?.wasParsed('json-file') ?? false;
+
+      if (jsonWasParsed && jsonFileWasParsed) {
+        throw GenerationException(
+          'Options --json and --json-file are mutually exclusive.',
+          'Pass either --json or --json-file, not both.',
+        );
+      }
+
+      String? jsonFilePath;
+      String jsonOrPath = '';
+
+      if (jsonFileWasParsed) {
+        final rawFile = (argResults?['json-file'] as String?)?.trim() ?? '';
+        if (rawFile.isEmpty) {
+          throw GenerationException(
+            'The --json-file option requires a non-empty file path.',
+          );
+        }
+        jsonFilePath = rawFile;
+      } else {
+        String? rawJson = argResults?['json'] as String?;
+
+        // In some shell environments, surrounding single quotes may be preserved
+        if (rawJson != null &&
+            rawJson.length >= 2 &&
+            rawJson.startsWith("'") &&
+            rawJson.endsWith("'")) {
+          rawJson = rawJson.substring(1, rawJson.length - 1);
+        }
+
+        if (rawJson == null || rawJson.trim().isEmpty) {
+          if (nonInteractive) {
+            // Default to schema.json in headless / json-output mode
+            jsonOrPath = 'tool/schema.json';
+          } else {
+            jsonOrPath = await _promptInput(
+              'Enter the JSON file path or JSON string',
+              required: false,
+              defaultValue: 'tool/schema.json',
+            );
+          }
+        } else {
+          jsonOrPath = rawJson;
+        }
+      }
+
+      // 2. Feature Name
+      if (featureName == null || featureName.isEmpty) {
+        if (nonInteractive) {
+          throw GenerationException(
+            isHeadless
+                ? 'Missing required --feature argument in headless mode.'
+                : 'Missing required --feature argument in --json-output mode.',
+          );
+        }
+        featureName = await _promptInput(
+          'Enter the feature name (camelCase, e.g., booking)',
+          validator: (v) => isValidIdentifierInput(v) && v == toCamel(v),
+          errorMessage: 'Invalid camelCase format. Example: booking',
+          required: true,
+        );
+      } else if (!isValidIdentifierInput(featureName)) {
+        throw GenerationException(
+          'Invalid --feature value "$featureName". Use letters, digits, '
+          'underscores, or hyphens starting with a letter.',
+        );
+      }
+
+      // 3. Root Class
+      if (rootClass == null || rootClass.isEmpty) {
+        if (nonInteractive) {
+          throw GenerationException(
+            isHeadless
+                ? 'Missing required --class argument in headless mode.'
+                : 'Missing required --class argument in --json-output mode.',
+          );
+        }
+        rootClass = await _promptInput(
+          'Enter the root class name (PascalCase, e.g., Payment)',
+          validator: (v) => isValidIdentifierInput(v) && v == toPascal(v),
+          errorMessage: 'Invalid PascalCase format. Example: Payment',
+          required: true,
+        );
+      } else if (!isValidIdentifierInput(rootClass)) {
+        throw GenerationException(
+          'Invalid --class value "$rootClass". Use letters, digits, '
+          'underscores, or hyphens starting with a letter.',
+        );
+      }
+
+      // 4. CRUD Methods
+      List<String> crudMethods;
+      final crudArg = argResults?['crud'] as String?;
+      if (crudArg != null && crudArg.trim().isNotEmpty) {
+        final parsed = crudArg
+            .split(',')
+            .map((e) => e.trim().toLowerCase())
+            .where((e) => e.isNotEmpty)
+            .toSet()
+            .toList();
+        if (parsed.isEmpty) {
+          throw GenerationException(
+            'The --crud option must specify at least one valid operation: '
+            '${_validCrudMethods.join(', ')}.',
+          );
+        }
+        final invalid =
+            parsed.where((m) => !_validCrudMethods.contains(m)).toList();
+        if (invalid.isNotEmpty) {
+          throw GenerationException(
+            'Invalid CRUD method(s): ${invalid.join(', ')}.',
+            'Allowed values: ${_validCrudMethods.join(', ')}.',
+          );
+        }
+        crudMethods = parsed;
+      } else {
+        if (nonInteractive) {
+          crudMethods = List<String>.from(_validCrudMethods);
+        } else {
+          crudMethods = await _promptCrudMethods();
+        }
+      }
+
+      // 5. Components Options
+      GenerateOptions options;
+      final componentsArg = argResults?['components'] as String?;
+      if (componentsArg != null && componentsArg.trim().isNotEmpty) {
+        final comps = componentsArg
+            .split(',')
+            .map((e) => e.trim().toLowerCase())
+            .where((e) => e.isNotEmpty)
+            .toSet();
+        final all = comps.contains('all');
+        options = GenerateOptions(
+          crudMethods: crudMethods,
+          generateEntity: all || comps.contains('entity'),
+          generateModel: all || comps.contains('model'),
+          generateUseCases:
+              all || comps.contains('usecase') || comps.contains('usecases'),
+          generateRepository: all || comps.contains('repository'),
+          generateBindings:
+              all || comps.contains('binding') || comps.contains('bindings'),
+          generateRemoteData:
+              all || comps.contains('remotedata') || comps.contains('data'),
+          generateController: all || comps.contains('controller'),
+          generatePage: all || comps.contains('page'),
+          generateForm: all || comps.contains('form'),
+          generateRoute: all || comps.contains('route'),
+          dryRun: dryRun,
+          force: force,
+        );
+      } else {
+        if (nonInteractive) {
+          options = GenerateOptions(
+            crudMethods: crudMethods,
+            dryRun: dryRun,
+            force: force,
+          );
+        } else {
+          options = _promptGenerationOptions(
+            crudMethods,
+            dryRun: dryRun,
+            force: force,
+          );
+        }
+      }
+
+      if (!isJsonOutput) {
+        _io.writeln(
+          TerminalStyle.info(
+            dryRun
+                ? '🔍 Running dry-run code generation...'
+                : '⏳ Starting code generation...',
+          ),
+        );
+      }
+
+      final engine = GeneratorEngine(
+        workingDirectory: _workingDirectory,
+        logger: isJsonOutput ? (_) {} : (line) => _io.writeln(line),
+      );
+      final result = await engine.generate(
         jsonOrPath: jsonOrPath,
+        jsonFilePath: jsonFilePath,
         rootClass: rootClass,
         feature: featureName,
         crudMethods: crudMethods,
         options: options,
       );
 
-      print(TerminalStyle.success('\n🎉 Code generated successfully!'));
+      if (isJsonOutput) {
+        _io.writeln(
+          jsonEncode(
+            buildJsonOutputEnvelope(
+              ok: true,
+              command: name,
+              dryRun: result.dryRun,
+              feature: featureName,
+              className: rootClass,
+              created: result.createdFiles,
+              updated: result.updatedFiles,
+              skipped: result.skippedFiles,
+              warnings: result.warnings,
+            ),
+          ),
+        );
+        return;
+      }
+
+      if (dryRun) {
+        _io.writeln(
+          TerminalStyle.info(
+            '\nDry-run summary: '
+            '${result.createdFiles.length} create, '
+            '${result.updatedFiles.length} update, '
+            '${result.skippedFiles.length} skip.',
+          ),
+        );
+      } else {
+        _io.writeln(TerminalStyle.success('\n🎉 Code generated successfully!'));
+      }
+      for (final warning in result.warnings) {
+        _io.writeln(TerminalStyle.warning('⚠ $warning'));
+      }
     } on GeneratorException catch (e) {
-      stderr.writeln(
+      if (isJsonOutput) {
+        _io.writeln(
+          jsonEncode(
+            buildJsonOutputEnvelope(
+              ok: false,
+              command: name,
+              dryRun: dryRun,
+              feature: featureName,
+              className: rootClass,
+              errorCode: errorCodeForException(e),
+              errorMessage: e.toString(),
+            ),
+          ),
+        );
+        _io.setExitCode(1);
+        return;
+      }
+      // Preserve exception propagation for pre-engine flag validation in
+      // human/headless callers while handling engine failures via exitCode.
+      if (_isFlagValidationFailure(e)) {
+        rethrow;
+      }
+      _io.writeError(
         TerminalStyle.error('\n💥 Generation failed: ${e.message}'),
       );
       if (e.details != null) {
-        stderr.writeln(TerminalStyle.warning('Details: ${e.details}'));
+        _io.writeError(TerminalStyle.warning('Details: ${e.details}'));
       }
-      exitCode = 1;
+      _io.setExitCode(1);
     } catch (e) {
-      stderr.writeln(TerminalStyle.error('\n💥 Unexpected error: $e'));
-      exitCode = 1;
+      if (isJsonOutput) {
+        _io.writeln(
+          jsonEncode(
+            buildJsonOutputEnvelope(
+              ok: false,
+              command: name,
+              dryRun: dryRun,
+              feature: featureName,
+              className: rootClass,
+              errorCode: errorCodeForException(e),
+              errorMessage: e.toString(),
+            ),
+          ),
+        );
+        _io.setExitCode(1);
+        return;
+      }
+      _io.writeError(TerminalStyle.error('\n💥 Unexpected error: $e'));
+      _io.setExitCode(1);
     }
+  }
+
+  static bool _isFlagValidationFailure(GeneratorException e) {
+    if (e is! GenerationException) return false;
+    final msg = e.message;
+    return msg.startsWith('Missing required ') ||
+        msg.startsWith('Invalid --feature ') ||
+        msg.startsWith('Invalid --class ') ||
+        msg.startsWith('The --crud option ') ||
+        msg.startsWith('Invalid CRUD method') ||
+        msg.startsWith('Options --json and --json-file ') ||
+        msg.startsWith('The --json-file option ');
   }
 
   /// Counts unescaped net brace balance (`{` minus `}`) outside JSON strings.
@@ -310,16 +485,17 @@ class GenerateCodeCommand extends Command<void> {
           ? TerminalStyle.info(' (default: $defaultValue)')
           : '';
 
-      stdout.write('${TerminalStyle.bold('?')} $prompt$defaultText: ');
-      String? input = stdin.readLineSync();
+      _io.write('${TerminalStyle.bold('?')} $prompt$defaultText: ');
+      String? input = _io.readLine();
 
       if (input == null || input.trim().isEmpty) {
         if (defaultValue != null) {
-          print(TerminalStyle.info('✓ Using default value: $defaultValue'));
+          _io.writeln(
+              TerminalStyle.info('✓ Using default value: $defaultValue'));
           return defaultValue;
         }
         if (required) {
-          print(TerminalStyle.error('✕ This field is required.'));
+          _io.writeln(TerminalStyle.error('✕ This field is required.'));
           continue;
         }
         return '';
@@ -332,7 +508,7 @@ class GenerateCodeCommand extends Command<void> {
         String fullInput = input;
         int balance = countJsonBraces(input);
         while (balance > 0) {
-          final String? nextLine = stdin.readLineSync();
+          final String? nextLine = _io.readLine();
           if (nextLine == null) break;
           fullInput += '\n$nextLine';
           balance += countJsonBraces(nextLine);
@@ -341,7 +517,7 @@ class GenerateCodeCommand extends Command<void> {
       }
 
       if (validator != null && !validator(input)) {
-        print(TerminalStyle.error('✕ $errorMessage'));
+        _io.writeln(TerminalStyle.error('✕ $errorMessage'));
         continue;
       }
 
@@ -362,30 +538,31 @@ class GenerateCodeCommand extends Command<void> {
       '0': 'all',
     };
 
-    print(TerminalStyle.bold('\n🛠️  Select CRUD Methods:'));
-    print('Choose operations to implement (comma separated, e.g., 1,2,3)');
+    _io.writeln(TerminalStyle.bold('\n🛠️  Select CRUD Methods:'));
+    _io.writeln(
+        'Choose operations to implement (comma separated, e.g., 1,2,3)');
 
     for (final entry in crudOptions.entries) {
       if (entry.key != '0') {
-        print(
+        _io.writeln(
           '  ${TerminalStyle.info('[${entry.key}]')} '
           '${entry.value[0].toUpperCase()}${entry.value.substring(1)}',
         );
       }
     }
-    print('  ${TerminalStyle.info('[0]')} All (Default)');
-    print('  ${TerminalStyle.info('[q]')} Quit');
+    _io.writeln('  ${TerminalStyle.info('[0]')} All (Default)');
+    _io.writeln('  ${TerminalStyle.info('[q]')} Quit');
 
     while (true) {
-      stdout.write('  ${TerminalStyle.bold('?')} Selection: ');
-      final input = stdin.readLineSync()?.trim() ?? '';
+      _io.write('  ${TerminalStyle.bold('?')} Selection: ');
+      final input = _io.readLine()?.trim() ?? '';
 
       if (input.toLowerCase() == 'q') {
         throw Exception('Operation cancelled by user');
       }
 
       if (input.isEmpty || input == '0') {
-        print('${TerminalStyle.success('✓')} Selected all CRUD methods');
+        _io.writeln('${TerminalStyle.success('✓')} Selected all CRUD methods');
         return List<String>.from(_validCrudMethods);
       }
 
@@ -405,7 +582,7 @@ class GenerateCodeCommand extends Command<void> {
       }
 
       if (invalidInputs.isNotEmpty) {
-        print(
+        _io.writeln(
           TerminalStyle.error(
             'Invalid input: ${invalidInputs.join(', ')}\n'
             'Please enter numbers between 0-5 separated by commas.',
@@ -415,7 +592,7 @@ class GenerateCodeCommand extends Command<void> {
       }
 
       if (validNumbers.isEmpty) {
-        print(
+        _io.writeln(
           TerminalStyle.warning(
             'No valid methods selected. Using default (All).',
           ),
@@ -430,7 +607,7 @@ class GenerateCodeCommand extends Command<void> {
       final methodNames = selectedMethods
           .map((m) => m[0].toUpperCase() + m.substring(1))
           .join(', ');
-      print('${TerminalStyle.success('✓')} Selected: $methodNames');
+      _io.writeln('${TerminalStyle.success('✓')} Selected: $methodNames');
 
       return selectedMethods;
     }
@@ -439,10 +616,15 @@ class GenerateCodeCommand extends Command<void> {
   // ──────────────────────────────────────
   // Prompt for generation options
   // ──────────────────────────────────────
-  GenerateOptions _promptGenerationOptions(List<String> crudMethods) {
-    print(TerminalStyle.bold('\n⚙️  Generation Components:'));
-    print('Select which components to generate (y: Yes, n: Skip, a: All)');
-    print('─────────────────────────────────────');
+  GenerateOptions _promptGenerationOptions(
+    List<String> crudMethods, {
+    bool dryRun = false,
+    bool force = false,
+  }) {
+    _io.writeln(TerminalStyle.bold('\n⚙️  Generation Components:'));
+    _io.writeln(
+        'Select which components to generate (y: Yes, n: Skip, a: All)');
+    _io.writeln('─────────────────────────────────────');
 
     final optionsMap = <String, bool>{
       'Entity': true,
@@ -457,36 +639,29 @@ class GenerateCodeCommand extends Command<void> {
       'Route': true,
     };
 
-    bool generateAll = false;
-
     for (final entry in optionsMap.entries) {
       final key = entry.key;
-      stdout.write(
+      _io.write(
         '  ${TerminalStyle.bold('?')} Generate ${TerminalStyle.info(key)}? [Y/n/a] ',
       );
 
-      final answer = stdin.readLineSync()?.toLowerCase().trim();
+      final answer = _io.readLine()?.toLowerCase().trim();
 
       if (answer == 'a' || answer == 'all') {
-        generateAll = true;
-        print(
+        _io.writeln(
           '    ${TerminalStyle.success('✓')} Generating all remaining components.',
         );
         break;
       } else if (answer == 'n' || answer == 'no') {
         optionsMap[key] = false;
-        print('    ${TerminalStyle.warning('✕')} Skipped');
+        _io.writeln('    ${TerminalStyle.warning('✕')} Skipped');
       } else {
         optionsMap[key] = true;
-        print('    ${TerminalStyle.success('✓')} Included');
+        _io.writeln('    ${TerminalStyle.success('✓')} Included');
       }
     }
 
-    if (generateAll) {
-      optionsMap.updateAll((key, value) => true);
-    }
-
-    print('─────────────────────────────────────');
+    _io.writeln('─────────────────────────────────────');
 
     return GenerateOptions(
       crudMethods: crudMethods,
@@ -500,6 +675,8 @@ class GenerateCodeCommand extends Command<void> {
       generatePage: optionsMap['Page']!,
       generateForm: optionsMap['Form']!,
       generateRoute: optionsMap['Route']!,
+      dryRun: dryRun,
+      force: force,
     );
   }
 }
