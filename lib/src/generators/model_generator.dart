@@ -1,7 +1,7 @@
 import '../helpers/naming_helpers.dart';
 
 /// Generates a data model class extending the entity for [className] with
-/// `fromJson`, `toJson`, and `fromJsonList` helpers.
+/// `fromJson`, `fromEntity`, `toJson`, and `fromJsonList` helpers.
 String generateModel({
   required String className,
   required String feature,
@@ -105,6 +105,33 @@ String generateModel({
   }
   b.writeln('  }\n');
 
+  b.writeln(
+    '  factory ${pascalClass}Model.fromEntity(${pascalClass}Entity entity) {',
+  );
+  if (data.isNotEmpty) {
+    b.writeln('    return ${pascalClass}Model(');
+    data.forEach((key, value) {
+      final camel = toCamel(key);
+      if (value is Map) {
+        final nested = toPascal(key);
+        b.writeln(
+          '      $camel: entity.$camel != null ? ${nested}Model.fromEntity(entity.$camel!) : null,',
+        );
+      } else if (value is List && value.isNotEmpty && value.first is Map) {
+        final nested = toPascal(key);
+        b.writeln(
+          '      $camel: entity.$camel?.map(${nested}Model.fromEntity).toList(),',
+        );
+      } else {
+        b.writeln('      $camel: entity.$camel,');
+      }
+    });
+    b.writeln('    );');
+  } else {
+    b.writeln('    return const ${pascalClass}Model();');
+  }
+  b.writeln('  }\n');
+
   b.writeln('  Map<String, dynamic> toJson() {');
   b.writeln('    return {');
   data.forEach((key, value) {
@@ -112,12 +139,16 @@ String generateModel({
     final escapedKey = escapeDartSingleQuoted(key);
     if (value is Map) {
       final nested = toPascal(key);
-      b.writeln("      '$escapedKey': ($camel as ${nested}Model?)?.toJson(),");
+      b.writeln("      '$escapedKey': switch ($camel) {");
+      b.writeln('        final ${nested}Model m => m.toJson(),');
+      b.writeln('        final m? => ${nested}Model.fromEntity(m).toJson(),');
+      b.writeln('        null => null,');
+      b.writeln('      },');
     } else if (value is List && value.isNotEmpty) {
       if (value.first is Map) {
         final nested = toPascal(key);
         b.writeln(
-          "      '$escapedKey': $camel?.map((e) => (e as ${nested}Model).toJson()).toList(),",
+          "      '$escapedKey': $camel?.map((e) => e is ${nested}Model ? e.toJson() : ${nested}Model.fromEntity(e).toJson()).toList(),",
         );
       } else {
         b.writeln("      '$escapedKey': $camel,");

@@ -232,6 +232,11 @@ void main() {
         ..writeAsStringSync('''
 import 'dart:convert';
 import 'package:$pkgName/features/empty_case/data/models/empty_model.dart';
+import 'package:$pkgName/features/complex_orders/domain/entities/order_entity.dart';
+import 'package:$pkgName/features/complex_orders/domain/entities/level1_entity.dart';
+import 'package:$pkgName/features/complex_orders/domain/entities/level2_entity.dart';
+import 'package:$pkgName/features/complex_orders/domain/entities/level3_entity.dart';
+import 'package:$pkgName/features/complex_orders/domain/entities/children_entity.dart';
 import 'package:$pkgName/features/complex_orders/data/models/order_model.dart';
 import 'package:$pkgName/features/complex_orders/data/models/level1_model.dart';
 import 'package:$pkgName/features/complex_orders/data/models/level2_model.dart';
@@ -383,6 +388,82 @@ void main() {
   check(tricky1.itSMeta!.note == 'hi', "it's_meta nested");
   final tricky2 = TrickyModel.fromJson(jsonDecode(jsonEncode(tricky1.toJson())) as Map<String, dynamic>);
   check(tricky1 == tricky2, 'TrickyModel round-trip equality');
+
+  // 5. Raw Entity instances inside Model.toJson() AND Model.fromEntity()
+  const rawEntity = OrderEntity(
+    id: 500,
+    bio: 'Raw entity',
+    count: '3',
+    emptyItems: [],
+    price: 99.5,
+    quantity: 2,
+    active: true,
+    tags: ['raw'],
+    scores: [1, 2],
+    weights: [1.5],
+    mixedNums: [1.0, 2.5],
+    heteroList: ['x', 1],
+    flags: [true],
+    level1: Level1Entity(
+      title: 'Raw L1',
+      rating: 4.0,
+      level2: Level2Entity(
+        code: 'Raw L2',
+        depth: 2,
+        level3: Level3Entity(
+          label: 'Raw L3',
+          score: 8.5,
+        ),
+      ),
+    ),
+    children: [
+      ChildrenEntity(childId: 77, name: 'Raw Child', cost: 11.25),
+    ],
+  );
+  // Direct construction with RAW nested Entity instances (not Models!)
+  const modelWithRawEntities = OrderModel(
+    id: 500,
+    bio: 'Raw entity',
+    count: '3',
+    emptyItems: [],
+    price: 99.5,
+    quantity: 2,
+    active: true,
+    tags: ['raw'],
+    scores: [1, 2],
+    weights: [1.5],
+    mixedNums: [1.0, 2.5],
+    heteroList: ['x', 1],
+    flags: [true],
+    level1: Level1Entity(
+      title: 'Raw L1',
+      rating: 4.0,
+      level2: Level2Entity(
+        code: 'Raw L2',
+        depth: 2,
+        level3: Level3Entity(
+          label: 'Raw L3',
+          score: 8.5,
+        ),
+      ),
+    ),
+    children: [
+      ChildrenEntity(childId: 77, name: 'Raw Child', cost: 11.25),
+    ],
+  );
+  final rawModelJson = modelWithRawEntities.toJson();
+  final rawEncoded = jsonEncode(rawModelJson);
+  final rawDecoded = OrderModel.fromJson(jsonDecode(rawEncoded) as Map<String, dynamic>);
+  check(rawDecoded.level1 is Level1Model, 'raw entity nested promoted to Level1Model on round-trip');
+  check(rawDecoded.level1!.level2!.level3!.score == 8.5, 'raw entity level3 score preserved');
+  check(rawDecoded.children!.single.name == 'Raw Child', 'raw entity child preserved');
+
+  final fromEntityModel = OrderModel.fromEntity(rawEntity);
+  check(fromEntityModel.level1 is Level1Model, 'fromEntity converts nested Entity to Model');
+  check(fromEntityModel.children!.single is ChildrenModel, 'fromEntity converts list of Entities to Models');
+  final fromEntityEncoded = jsonEncode(fromEntityModel.toJson());
+  check(fromEntityEncoded == rawEncoded, 'fromEntity.toJson matches direct raw-entity toJson');
+  check(OrderModel.fromJson(jsonDecode(fromEntityEncoded) as Map<String, dynamic>) == rawDecoded, 'fromEntity round-trip equality');
 
   print('RUNTIME_FUZZ_ALL_PASSED');
 }

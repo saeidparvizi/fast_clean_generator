@@ -117,12 +117,37 @@ void main() {
         fileBase: {},
       );
 
-      // Verify toJson calls for children with proper casting
-      expect(result, contains("'author': (author as AuthorModel?)?.toJson(),"));
       expect(
-          result,
-          contains(
-              "'comments': comments?.map((e) => (e as CommentsModel).toJson()).toList(),"));
+          result, contains('factory PostModel.fromEntity(PostEntity entity)'));
+      expect(
+        result,
+        contains(
+          'author: entity.author != null ? AuthorModel.fromEntity(entity.author!) : null,',
+        ),
+      );
+      expect(
+        result,
+        contains(
+          'comments: entity.comments?.map(CommentsModel.fromEntity).toList(),',
+        ),
+      );
+      // Verify safe recursive toJson for both Models and raw Entities
+      expect(
+        result,
+        contains(
+          "'author': switch (author) {\n"
+          '        final AuthorModel m => m.toJson(),\n'
+          '        final m? => AuthorModel.fromEntity(m).toJson(),\n'
+          '        null => null,\n'
+          '      },',
+        ),
+      );
+      expect(
+        result,
+        contains(
+          "'comments': comments?.map((e) => e is CommentsModel ? e.toJson() : CommentsModel.fromEntity(e).toJson()).toList(),",
+        ),
+      );
     });
 
     test('generateModel handles primitive lists in fromJson and toJson', () {

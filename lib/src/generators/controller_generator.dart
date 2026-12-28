@@ -368,6 +368,11 @@ class ControllerGenerator {
     final imports = <String>[];
 
     if (isList) {
+      if (crudMethods.contains('add') || crudMethods.contains('update')) {
+        imports.add(
+          "import 'package:$projectName/features/$feature/data/models/${snakeModel}_model.dart';",
+        );
+      }
       if (crudMethods.contains('list')) {
         imports.add(
           "import 'package:$projectName/features/$feature/domain/usecases/${pluralSnakeModel}_usecase.dart';",
@@ -390,6 +395,11 @@ class ControllerGenerator {
       }
       imports.add("import 'package:$projectName/core/utils/utils.dart';");
     } else {
+      if (crudMethods.contains('update')) {
+        imports.add(
+          "import 'package:$projectName/features/$feature/data/models/${snakeModel}_model.dart';",
+        );
+      }
       if (crudMethods.contains('get')) {
         imports.add(
           "import 'package:$projectName/features/$feature/domain/usecases/get_${snakeModel}_usecase.dart';",
@@ -552,13 +562,8 @@ class ControllerGenerator {
           "    try { isLoading.value = true; error.value = ''; update();",
         );
         buffer.writeln(
-          '      final Map<String, dynamic> ${camelModel}Map = {',
+          '      final Map<String, dynamic> ${camelModel}Map = ${pascalModel}Model.fromEntity($camelModel).toJson();',
         );
-        jsonSchema.forEach((key, value) {
-          final escapedKey = escapeDartSingleQuoted(key);
-          buffer.writeln("        '$escapedKey': $camelModel.${toCamel(key)},");
-        });
-        buffer.writeln('      };');
         buffer.writeln(
           "      final result = await add${pascalModel}UseCase({'$camelModel': ${camelModel}Map});",
         );
@@ -578,13 +583,8 @@ class ControllerGenerator {
           "    try { isLoading.value = true; error.value = ''; update();",
         );
         buffer.writeln(
-          '      final Map<String, dynamic> ${camelModel}Map = {',
+          '      final Map<String, dynamic> ${camelModel}Map = ${pascalModel}Model.fromEntity($camelModel).toJson();',
         );
-        jsonSchema.forEach((key, value) {
-          final escapedKey = escapeDartSingleQuoted(key);
-          buffer.writeln("        '$escapedKey': $camelModel.${toCamel(key)},");
-        });
-        buffer.writeln('      };');
         buffer.writeln(
           "      final result = await update${pascalModel}UseCase({'$camelModel': ${camelModel}Map});",
         );
@@ -639,13 +639,8 @@ class ControllerGenerator {
           "    try { isLoading.value = true; error.value = ''; update();",
         );
         buffer.writeln(
-          '      final Map<String, dynamic> ${camelModel}Map = {',
+          '      final Map<String, dynamic> ${camelModel}Map = ${pascalModel}Model.fromEntity(item!).toJson();',
         );
-        jsonSchema.forEach((key, value) {
-          final escapedKey = escapeDartSingleQuoted(key);
-          buffer.writeln("        '$escapedKey': item!.${toCamel(key)},");
-        });
-        buffer.writeln('      };');
         buffer.writeln(
           "      final result = await update${pascalModel}UseCase({'$camelModel': ${camelModel}Map});",
         );

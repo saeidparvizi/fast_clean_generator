@@ -398,6 +398,11 @@ final class Delete${pascal}Event extends ${pascal}Event {
       ..writeln(
         "import 'package:$projectName/features/$feature/domain/entities/${model.snakeName}_entity.dart';",
       );
+    if (blueprint.hasAdd || blueprint.hasUpdate) {
+      header.writeln(
+        "import 'package:$projectName/features/$feature/data/models/${model.snakeName}_model.dart';",
+      );
+    }
     for (final uc in useCases) {
       header.writeln(
         "import 'package:$projectName/features/$feature/domain/usecases/${uc.fileName}';",
@@ -441,6 +446,12 @@ final class Delete${pascal}Event extends ${pascal}Event {
       src,
       "import 'package:$projectName/features/$feature/domain/entities/${model.snakeName}_entity.dart';",
     );
+    if (blueprint.hasAdd || blueprint.hasUpdate) {
+      src = ensureImportOnce(
+        src,
+        "import 'package:$projectName/features/$feature/data/models/${model.snakeName}_model.dart';",
+      );
+    }
     for (final uc in useCases) {
       src = ensureImportOnce(
         src,
@@ -515,6 +526,11 @@ final class Delete${pascal}Event extends ${pascal}Event {
         ..writeln(
           "import 'package:$projectName/features/$feature/domain/entities/${model.snakeName}_entity.dart';",
         );
+      if (blueprint.hasAdd || blueprint.hasUpdate) {
+        b.writeln(
+          "import 'package:$projectName/features/$feature/data/models/${model.snakeName}_model.dart';",
+        );
+      }
       for (final uc in useCases) {
         b.writeln(
           "import 'package:$projectName/features/$feature/domain/usecases/${uc.fileName}';",
@@ -549,6 +565,12 @@ final class Delete${pascal}Event extends ${pascal}Event {
       src,
       "import 'package:$projectName/features/$feature/domain/entities/${model.snakeName}_entity.dart';",
     );
+    if (blueprint.hasAdd || blueprint.hasUpdate) {
+      src = ensureImportOnce(
+        src,
+        "import 'package:$projectName/features/$feature/data/models/${model.snakeName}_model.dart';",
+      );
+    }
     for (final uc in useCases) {
       src = ensureImportOnce(
         src,
@@ -660,7 +682,6 @@ final class Delete${pascal}Event extends ${pascal}Event {
     final model = blueprint.rootModel;
     final pascal = model.pascalName;
     final pluralPascal = model.pluralPascalName;
-    final payloadMap = _buildEntityPayloadMap(model, 'event.item');
 
     switch (uc.crud) {
       case 'list':
@@ -698,9 +719,7 @@ final class Delete${pascal}Event extends ${pascal}Event {
     Emitter<${pascal}State> emit,
   ) async {
     emit(const ${pascal}Loading());
-    final payload = <String, dynamic>{
-$payloadMap
-    };
+    final payload = ${pascal}Model.fromEntity(event.item).toJson();
     final result = await ${uc.fieldName}({'${model.camelName}': payload});
     result.fold(
       (failure) => emit(${pascal}Error(failure.message)),
@@ -715,9 +734,7 @@ $payloadMap
     Emitter<${pascal}State> emit,
   ) async {
     emit(const ${pascal}Loading());
-    final payload = <String, dynamic>{
-$payloadMap
-    };
+    final payload = ${pascal}Model.fromEntity(event.item).toJson();
     final result = await ${uc.fieldName}({'${model.camelName}': payload});
     result.fold(
       (failure) => emit(${pascal}Error(failure.message)),
@@ -748,7 +765,6 @@ $payloadMap
     final model = blueprint.rootModel;
     final pascal = model.pascalName;
     final pluralPascal = model.pluralPascalName;
-    final payloadMap = _buildEntityPayloadMap(model, 'item');
 
     switch (uc.crud) {
       case 'list':
@@ -777,9 +793,7 @@ $payloadMap
         return '''
   Future<void> ${uc.cubitMethodName}(${pascal}Entity item) async {
     emit(const ${pascal}Loading());
-    final payload = <String, dynamic>{
-$payloadMap
-    };
+    final payload = ${pascal}Model.fromEntity(item).toJson();
     final result = await ${uc.fieldName}({'${model.camelName}': payload});
     result.fold(
       (failure) => emit(${pascal}Error(failure.message)),
@@ -791,9 +805,7 @@ $payloadMap
         return '''
   Future<void> ${uc.cubitMethodName}(${pascal}Entity item) async {
     emit(const ${pascal}Loading());
-    final payload = <String, dynamic>{
-$payloadMap
-    };
+    final payload = ${pascal}Model.fromEntity(item).toJson();
     final result = await ${uc.fieldName}({'${model.camelName}': payload});
     result.fold(
       (failure) => emit(${pascal}Error(failure.message)),
@@ -816,11 +828,6 @@ $payloadMap
         return '';
     }
   }
-
-  String _buildEntityPayloadMap(ModelBlueprint model, String targetVar) =>
-      model.fields
-          .map((f) => "      '${f.escapedJsonKey}': $targetVar.${f.fieldName},")
-          .join('\n');
 
   String _generateListScreen(FeatureBlueprint blueprint) {
     final model = blueprint.rootModel;
