@@ -1,3 +1,22 @@
+## 1.5.0
+
+### Added
+- **Built-in Zero-Dependency MCP Stdio Server (`fcg mcp`)**: Implements standard Model Context Protocol JSON-RPC 2.0 over newline-delimited `stdio` using only Dart core libraries (`dart:convert`, `dart:io`) and existing generator code — no heavy third-party dependencies.
+  - Supports `initialize` (negotiates MCP protocol version, returns `serverInfo: { name: "fast_clean_generator", version: "1.5.0" }`, `capabilities: { tools: {} }`), silent `notifications/initialized`, `ping`, `tools/list` (strict JSON Schemas with `additionalProperties: false`), and `tools/call` (returns MCP `content` + `isError`).
+  - Strictly isolates `stdout` to JSON-RPC 2.0 frames (zero banners, logs, or ANSI codes); routes all diagnostics to `stderr`.
+  - Handles malformed JSON (`-32700`), invalid UTF-8 lines (`-32700`), invalid requests (`-32600`), unknown methods (`-32601`), and invalid params / unknown tools (`-32602`) without crashing the server loop.
+  - Exposes 4 deterministic tools with lexical and symlink path-traversal protection:
+    - `fcg_inspect_project`: Reads `pubspec.yaml`, detects package name and HTTP client (`get` vs `dio`), lists existing `lib/features/`, and reports installed AI skill/rule status.
+    - `fcg_init_project`: Scaffolds Clean Architecture core files, networking (`get` | `dio`), `lib/main.dart`, and `pubspec.yaml` dependencies (supports `dryRun`).
+    - `fcg_generate_feature`: Generates or incrementally merges feature layers from a JSON schema object (supports `crud`, `components`, `dryRun`, `force`) and returns exact created/updated/skipped POSIX paths.
+    - `fcg_setup_ai_skills`: Installs or updates AI skill and rule files (`targets`, `dryRun`, `force`).
+- **AI Agent MCP & Skill Documentation**: Added a "Use with AI Agents (MCP + Agent Skills)" section in `README.md` with copy-pasteable MCP JSON configs for Antigravity, Cursor, Claude Code, and Windsurf.
+
+### Improved
+- Updated `fcg ai-init` templates (`SKILL.md`, Cursor `.mdc`, `AGENTS.md`, Copilot instructions) to reference both the built-in `fcg mcp` tools and the headless `fcg generate --headless --json-output` workflow.
+- Refactored `InitProjectCommand` (`initializeFlutterProject`) and `AiInitCommand` (`installAiSkills`) to share reusable, `dryRun`-capable, stdout-silent execution helpers between CLI commands and MCP tools.
+- Added protocol unit tests (`test/mcp/mcp_server_test.dart`) and real subprocess E2E tests (`test/mcp/mcp_e2e_test.dart`) asserting every emitted `stdout` line is strictly valid JSON-RPC 2.0.
+
 ## 1.4.0
 
 ### Added
