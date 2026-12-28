@@ -47,7 +47,7 @@ void main() {
 
       expect(result,
           contains('factory TaskModel.fromJson(Map<String, dynamic> json)'));
-      expect(result, contains("id: json['id'],"));
+      expect(result, contains("id: (json['id'] as num?)?.toInt(),"));
       expect(result, contains("title: json['title'],"));
       expect(result, contains('Map<String, dynamic> toJson()'));
       expect(result, contains("'id': id,"));
@@ -91,13 +91,13 @@ void main() {
       expect(
           result,
           contains(
-              "owner: json['owner'] != null ? OwnerModel.fromJson(json['owner']) : null,"));
+              "owner: json['owner'] != null ? OwnerModel.fromJson(Map<String, dynamic>.from(json['owner'] as Map)) : null,"));
 
       // Check fromJson for List of Maps
       expect(
           result,
           contains(
-              "tags: (json['tags'] as List?)?.map((e) => TagsModel.fromJson(e)).toList(),"));
+              "tags: (json['tags'] as List?)?.map((e) => TagsModel.fromJson(Map<String, dynamic>.from(e as Map))).toList(),"));
     });
 
     test('generateModel recursive toJson for nested objects', () {
@@ -143,11 +143,11 @@ void main() {
       expect(
           result,
           contains(
-              "tags: json['tags'] != null ? List<String>.from(json['tags']) : null,"));
+              "tags: json['tags'] != null ? List<String>.from(json['tags'] as List) : null,"));
       expect(
           result,
           contains(
-              "scores: json['scores'] != null ? List<int>.from(json['scores']) : null,"));
+              "scores: (json['scores'] as List?)?.map((e) => (e as num).toInt()).toList(),"));
       expect(result, contains("'tags': tags,"));
       expect(result, contains("'scores': scores,"));
     });
@@ -184,7 +184,7 @@ void main() {
       expect(
         result,
         contains(
-          'TaskModel.fromJson(item as Map<String, dynamic>)',
+          'TaskModel.fromJson(Map<String, dynamic>.from(item as Map))',
         ),
       );
     });
