@@ -1,3 +1,4 @@
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:fast_clean_generator/src/generators/bindings_generator.dart';
 import 'dart:io';
@@ -12,7 +13,7 @@ void main() {
 
     setUp(() {
       tempDir = Directory.systemTemp.createTempSync('binding_test_');
-      bindingPath = '${tempDir.path}/test_binding.dart';
+      bindingPath = p.join(tempDir.path, 'test_binding.dart');
     });
 
     tearDown(() {

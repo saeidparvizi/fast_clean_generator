@@ -1,3 +1,4 @@
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:fast_clean_generator/src/generators/route_generator.dart';
 import 'dart:io';
@@ -12,7 +13,7 @@ void main() {
 
     setUp(() {
       tempDir = Directory.systemTemp.createTempSync('route_test_');
-      routesFilePath = '${tempDir.path}/test_routes.dart';
+      routesFilePath = p.join(tempDir.path, 'test_routes.dart');
     });
 
     tearDown(() {

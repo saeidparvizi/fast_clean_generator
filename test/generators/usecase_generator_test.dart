@@ -1,3 +1,4 @@
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:fast_clean_generator/src/generators/usecase_generator.dart';
 
@@ -18,10 +19,22 @@ void main() {
 
       expect(result.length, equals(2));
 
-      const listPath =
-          'lib/features/booking/domain/usecases/tasks_usecase.dart';
-      const getPath =
-          'lib/features/booking/domain/usecases/get_task_usecase.dart';
+      final listPath = p.join(
+        'lib',
+        'features',
+        'booking',
+        'domain',
+        'usecases',
+        'tasks_usecase.dart',
+      );
+      final getPath = p.join(
+        'lib',
+        'features',
+        'booking',
+        'domain',
+        'usecases',
+        'get_task_usecase.dart',
+      );
 
       expect(result.containsKey(listPath), isTrue);
       expect(result.containsKey(getPath), isTrue);
@@ -52,8 +65,14 @@ void main() {
         crudMethods: crudMethods,
       );
 
-      const deletePath =
-          'lib/features/booking/domain/usecases/delete_task_usecase.dart';
+      final deletePath = p.join(
+        'lib',
+        'features',
+        'booking',
+        'domain',
+        'usecases',
+        'delete_task_usecase.dart',
+      );
       expect(result.containsKey(deletePath), isTrue);
 
       final content = result[deletePath]!;

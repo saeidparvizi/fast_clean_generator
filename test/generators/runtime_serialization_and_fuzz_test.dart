@@ -70,9 +70,6 @@ void main() {
         () async {
       const pkgName = 'rt_fuzz_app';
       final testPkgRoot = tempDir.path;
-      final testPkgUri = p.toUri(
-        p.join(testPkgRoot, 'packages', 'equatable'),
-      );
       _writeMinimalEquatablePackage(testPkgRoot);
 
       // Copy current repo's `test` package resolution? No — use standalone
@@ -86,7 +83,7 @@ void main() {
         "  sdk: '>=3.0.0 <4.0.0'\n"
         'dependencies:\n'
         '  equatable:\n'
-        '    path: ${testPkgUri.path}\n',
+        '    path: packages/equatable\n',
       );
 
       final engine = GeneratorEngine(

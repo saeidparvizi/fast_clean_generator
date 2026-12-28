@@ -1,3 +1,4 @@
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:fast_clean_generator/src/generators/controller_generator.dart';
 import 'dart:io';
@@ -13,7 +14,7 @@ void main() {
 
     setUp(() {
       tempDir = Directory.systemTemp.createTempSync('controller_test_');
-      controllerPath = '${tempDir.path}/test_controller.dart';
+      controllerPath = p.join(tempDir.path, 'test_controller.dart');
     });
 
     tearDown(() {
