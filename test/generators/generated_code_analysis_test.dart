@@ -796,6 +796,100 @@ extension BlocReadContext on BuildContext {
 }
 ''',
   );
+
+  writePkg(
+    'flutter_riverpod',
+    'flutter_riverpod.dart',
+    '''
+import 'package:flutter/material.dart';
+
+class AsyncValue<T> {
+  const AsyncValue.data(T value);
+  const AsyncValue.loading();
+  const AsyncValue.error(Object error, StackTrace stackTrace);
+
+  T? get valueOrNull => null;
+
+  R when<R>({
+    required R Function(T data) data,
+    required R Function(Object error, StackTrace stackTrace) error,
+    required R Function() loading,
+  }) =>
+      loading();
+
+  static Future<AsyncValue<T>> guard<T>(Future<T> Function() future) async {
+    try {
+      return AsyncValue<T>.data(await future());
+    } catch (e, s) {
+      return AsyncValue<T>.error(e, s);
+    }
+  }
+}
+
+class _AutoDisposeFutureProvider<T> extends _ProviderBase<AsyncValue<T>> {
+  const _AutoDisposeFutureProvider();
+}
+
+class _AutoDisposeFutureProviderFamily<T, Arg> {
+  const _AutoDisposeFutureProviderFamily();
+  _AutoDisposeFutureProvider<T> call(Arg arg) =>
+      _AutoDisposeFutureProvider<T>();
+}
+
+abstract class Ref {
+  T watch<T>(_ProviderBase<T> provider);
+  T read<T>(_ProviderBase<T> provider);
+}
+
+class _ProviderBase<T> {
+  const _ProviderBase();
+}
+
+class Provider<T> extends _ProviderBase<T> {
+  Provider(T Function(Ref ref) create);
+}
+
+class FutureProvider<T> extends _ProviderBase<AsyncValue<T>> {
+  FutureProvider(Future<T> Function(Ref ref) create);
+  static const autoDispose = _FutureProviderAutoDispose();
+}
+
+class _FutureProviderAutoDispose {
+  const _FutureProviderAutoDispose();
+  _AutoDisposeFutureProviderFamily<T, Arg> family<T, Arg>(
+    Future<T> Function(Ref ref, Arg arg) create,
+  ) =>
+      _AutoDisposeFutureProviderFamily<T, Arg>();
+}
+
+abstract class AsyncNotifier<State> {
+  Ref get ref => throw UnimplementedError();
+  AsyncValue<State> get state => throw UnimplementedError();
+  set state(AsyncValue<State> value) {}
+  Future<State> build();
+}
+
+class AsyncNotifierProvider<N extends AsyncNotifier<T>, T>
+    extends _ProviderBase<AsyncValue<T>> {
+  AsyncNotifierProvider(N Function() create);
+  _ProviderBase<N> get notifier => _ProviderBase<N>();
+}
+
+abstract class WidgetRef {
+  T watch<T>(_ProviderBase<T> provider);
+  T read<T>(_ProviderBase<T> provider);
+}
+
+abstract class ConsumerWidget extends Widget {
+  const ConsumerWidget({super.key});
+  Widget build(BuildContext context, WidgetRef ref);
+}
+
+class ProviderScope extends Widget {
+  const ProviderScope({required Widget child, super.key});
+}
+''',
+  );
 }
 
 void main() {
@@ -1218,6 +1312,136 @@ dependencies:
         analyze.exitCode,
         equals(0),
         reason: 'Cubit project failed dart analyze:\n'
+            '${analyze.stdout}\n${analyze.stderr}',
+      );
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('Matrix 4: Riverpod + Dio + go_router passes dart analyze', () async {
+      File(p.join(tempDir.path, 'pubspec.yaml')).writeAsStringSync('''
+name: sample_flutter_app
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+dependencies:
+  equatable:
+    path: stubs/equatable
+  dartz:
+    path: stubs/dartz
+  dio:
+    path: stubs/dio
+  flutter_riverpod:
+    path: stubs/flutter_riverpod
+  go_router:
+    path: stubs/go_router
+  flutter:
+    path: stubs/flutter
+''');
+
+      final initRunner = CommandRunner<void>('fcg', 'test')
+        ..addCommand(InitProjectCommand(workingDirectory: tempDir.path));
+      await initRunner.run(['init', '--state=riverpod', '--http=dio']);
+
+      final engine = GeneratorEngine(
+        workingDirectory: tempDir.path,
+        logger: (_) {},
+      );
+      final allCrud = ['list', 'get', 'add', 'update', 'delete'];
+
+      // 1. Complex schema (nested object, primitive list, reserved keyword, irregular plural)
+      await engine.generate(
+        jsonOrPath: '''
+{
+  "category_id": 1,
+  "title": "Books",
+  "default": true,
+  "price": 19.5,
+  "due_date": "2026-12-31",
+  "tags": ["fiction", "dart"],
+  "metadata": {
+    "author": "Saeid"
+  }
+}
+''',
+        rootClass: 'Category',
+        feature: 'catalog',
+        crudMethods: allCrud,
+        options: GenerateOptions(crudMethods: allCrud),
+      );
+
+      // 2. Second feature + incremental CRUD expansion
+      await engine.generate(
+        jsonOrPath: '{"id": 10, "name": "Order 10", "total": 99.0}',
+        rootClass: 'Order',
+        feature: 'orders',
+        crudMethods: ['list'],
+        options: GenerateOptions(crudMethods: ['list']),
+      );
+      await engine.generate(
+        jsonOrPath: '{"id": 10, "name": "Order 10", "total": 99.0}',
+        rootClass: 'Order',
+        feature: 'orders',
+        crudMethods: ['get', 'add', 'update', 'delete'],
+        options:
+            GenerateOptions(crudMethods: ['get', 'add', 'update', 'delete']),
+      );
+
+      // Assert zero GetX and zero get_it imports across all generated Dart files
+      final libDir = Directory(p.join(tempDir.path, 'lib'));
+      for (final entity in libDir.listSync(recursive: true)) {
+        if (entity is File && entity.path.endsWith('.dart')) {
+          final content = entity.readAsStringSync();
+          expect(
+            content,
+            isNot(contains('package:get/')),
+            reason: 'Unexpected package:get/ import in ${entity.path}',
+          );
+          expect(
+            content,
+            isNot(contains('package:get_it/')),
+            reason: 'Unexpected package:get_it/ import in ${entity.path}',
+          );
+        }
+      }
+
+      final appRouter = File(
+        p.join(tempDir.path, 'lib', 'core', 'routes', 'app_router.dart'),
+      ).readAsStringSync();
+      expect(appRouter, contains('...catalogRoutes,'));
+      expect(appRouter, contains('...ordersRoutes,'));
+
+      final notifierFile = File(
+        p.join(
+          tempDir.path,
+          'lib',
+          'features',
+          'catalog',
+          'presentation',
+          'notifiers',
+          'category_notifier.dart',
+        ),
+      );
+      expect(
+        notifierFile.readAsStringSync(),
+        contains('extends AsyncNotifier<List<CategoryEntity>>'),
+      );
+
+      final pubGet = await Process.run(
+        'dart',
+        ['--suppress-analytics', 'pub', 'get', '--offline'],
+        workingDirectory: tempDir.path,
+      );
+      expect(pubGet.exitCode, equals(0), reason: '${pubGet.stderr}');
+
+      final analyze = await Process.run(
+        'dart',
+        ['--suppress-analytics', 'analyze', '--fatal-warnings'],
+        workingDirectory: tempDir.path,
+      );
+      expect(
+        analyze.exitCode,
+        equals(0),
+        reason: 'Riverpod project failed dart analyze:\n'
             '${analyze.stdout}\n${analyze.stderr}',
       );
     }, timeout: const Timeout(Duration(minutes: 2)));

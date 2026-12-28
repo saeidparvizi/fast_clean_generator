@@ -1,9 +1,9 @@
 import '../blueprint/stack_config.dart';
-import '../exceptions/generator_exception.dart';
 import 'bloc/bloc_state_strategy.dart';
 import 'getx/getx_router_strategy.dart';
 import 'getx/getx_state_strategy.dart';
 import 'http_strategy.dart';
+import 'riverpod/riverpod_state_strategy.dart';
 import 'router_strategy.dart';
 import 'shared/go_router_strategy.dart';
 import 'shared/http_strategies.dart';
@@ -61,9 +61,7 @@ class StrategyRegistry {
       case StateType.bloc:
         return const BlocStateStrategy();
       case StateType.riverpod:
-        throw GenerationException(
-          'State strategy "${type.wireName}" is not registered yet.',
-        );
+        return const RiverpodStateStrategy();
     }
   }
 
