@@ -8,15 +8,71 @@ A Dart CLI and library code generator that accelerates Flutter development by sc
 
 ---
 
+## AI-Native Workflow: Works as a Skill for Antigravity, Cursor, Claude Code & Copilot
+
+Stop letting AI coding agents hand-write inconsistent Clean Architecture boilerplate. Run **one command** inside your Flutter project:
+
+```sh
+fcg ai-init
+```
+
+`fcg ai-init` installs clean, idempotent instructions so Antigravity, Claude Code, Codex, Gemini CLI, Cursor, and GitHub Copilot treat `fcg` as your project's deterministic Clean Architecture engine:
+
+| Target | Generated File | Behavior |
+| --- | --- | --- |
+| `skill` | `.agents/skills/fast-clean-architecture/SKILL.md` | Open Agent Skills YAML frontmatter + deterministic `fcg` workflow. |
+| `cursor` | `.cursor/rules/fast-clean-architecture.mdc` | Cursor MDC rule scoped to `lib/**/*.dart`. |
+| `agents` | `AGENTS.md` | Marker-guarded section (`BEGIN`/`END FAST_CLEAN_GENERATOR`); preserves existing content. |
+| `copilot` | `.github/copilot-instructions.md` | Marker-guarded section; preserves existing content. |
+
+Install only specific targets, preview without writing, or request machine-readable JSON:
+
+```sh
+fcg ai-init --target=skill,cursor --dry-run --json-output
+```
+
+Then AI agents (and CI pipelines) preview and generate features deterministically using UTF-8 schema files and structured JSON output:
+
+```sh
+# 1. Preview without touching disk
+fcg generate --headless --feature=todo --class=Task --crud=list,get,add,update,delete --json-file=tool/schema.json --dry-run --json-output
+
+# 2. Generate cleanly
+fcg generate --headless --feature=todo --class=Task --crud=list,get,add,update,delete --json-file=tool/schema.json --json-output
+```
+
+Every `--json-output` response emits a single valid JSON object to `stdout` (zero ANSI escape codes or banner noise) on both success and failure:
+
+```json
+{
+  "ok": true,
+  "version": "1.4.0",
+  "command": "generate",
+  "dryRun": false,
+  "feature": "todo",
+  "className": "Task",
+  "created": ["lib/features/todo/domain/entities/task_entity.dart"],
+  "updated": ["lib/core/routes/app_routes.dart"],
+  "skipped": [],
+  "warnings": [],
+  "error": null
+}
+```
+
+On failure, `ok` is `false`, `error` contains `{"code": "...", "message": "..."}`, and the process exits with code `1`.
+
+---
+
 ## Features
 
 - **Full Project Bootstrapping (`create`)**: Runs `flutter create` and automatically initializes Clean Architecture layers, theme, translations, and routing.
 - **Core Scaffolding (`init`)**: Generates `Failure`, `ServerException`, `BaseUseCase`, `RepositoryExecutor`, `AppTheme`, `AppTranslations`, reusable widgets, and either **GetConnect** or **Dio** networking (`--http`).
+- **Universal AI Onboarding (`ai-init`)**: Installs Agent Skill, Cursor MDC rule, `AGENTS.md`, and Copilot instructions in one command.
 - **Complete Layer Generation (`generate`)**: Produces Domain, Data, Presentation, and Route files for each feature.
 - **Recursive Nested Models**: Discovers nested JSON objects and lists of maps to generate matching Entities and Models automatically.
-- **Smart GetX Integration**: Emits plural list controllers, singular detail controllers, and incremental `Bindings` registration.
-- **Incremental Upsert Merges**: Re-running `generate` merges new CRUD operations, routes, bindings, and models into existing files instead of clobbering them.
-- **Interactive & Headless Modes**: Guided terminal prompts for local workflows plus `--headless` flags for CI/CD scripts and IDE plugins.
+- **Smart GetX Integration**: Emits plural list controllers (including `get`, `add`, `update`, and `delete`), singular detail controllers, and incremental `Bindings` registration.
+- **Safe Incremental Upsert Merges**: Re-running `generate` merges new CRUD operations, routes, bindings, and models into existing files. Existing non-incremental files (entities, models, use cases, pages, dialogs, forms) are skipped with a warning unless `--force` is passed.
+- **Dry-Run & Machine-Readable Modes**: `--dry-run`, `--force`, `--json-file`, `--json-output`, and `--headless` power AI agents, CI/CD scripts, and IDE plugins.
 - **Reserved Keyword & Edge-Case Safety**: Escapes Dart reserved keywords (e.g., `class` → `classValue`), keeps `AppRoutes` and `*_routes.dart` consistent across irregular plurals and multi-word names, and uses `package:path` for cross-platform paths.
 
 ---
@@ -73,21 +129,28 @@ fcg init --http=dio
 
 Existing core files are skipped automatically to protect custom code. Only `lib/main.dart` is updated to wire `GetMaterialApp`, themes, translations, and routes.
 
-### 3. Generate a Feature (Interactive)
+### 3. Install AI Agent Skill & Rules
+
+```sh
+fcg ai-init
+```
+
+### 4. Generate a Feature (Interactive)
 
 ```sh
 fcg generate
 ```
 
-### 4. Generate a Feature (Headless / CI)
+### 5. Generate a Feature (Headless / CI / AI)
 
 ```sh
 fcg generate --headless \
-  --json=tool/schema.json \
+  --json-file=tool/schema.json \
   --feature=booking \
   --class=Payment \
   --crud=list,get,add,update,delete \
-  --components=all
+  --components=all \
+  --json-output
 ```
 
 Inline JSON is also supported:
@@ -111,12 +174,20 @@ fcg generate --headless \
 | *(global)* | `--help` | `-h` | Show usage help for the CLI or a subcommand. |
 | `create <name>` | `--org` | `-o` | Organization identifier in reverse domain notation (e.g., `com.example`). |
 | `init` | `--http` | `-n` | Networking client: `get` (default) or `dio`. |
-| `generate` | `--json` | `-j` | Path to a JSON file or inline JSON object string (defaults to `tool/schema.json`). |
-| `generate` | `--feature` | `-f` | Feature name (e.g., `booking`, `userProfile`). Required in `--headless` mode. |
-| `generate` | `--class` | `-c` | Root model class name in PascalCase (e.g., `Payment`). Required in `--headless` mode. |
+| `ai-init` | `--target` | — | Comma-separated targets: `all` (default), `skill`, `cursor`, `copilot`, `agents`. |
+| `ai-init` | `--dry-run` | — | Preview files that would be created, updated, or skipped without writing. |
+| `ai-init` | `--force` | — | Overwrite existing standalone AI files (`SKILL.md`, `.cursor/rules/*.mdc`). |
+| `ai-init` | `--json-output` | — | Emit a single valid JSON object to `stdout` without ANSI codes. |
+| `generate` | `--json` | `-j` | Path to a JSON file or inline JSON object string (defaults to `tool/schema.json`). Mutually exclusive with `--json-file`. |
+| `generate` | `--json-file` | — | Read the JSON schema strictly from a UTF-8 file path. Mutually exclusive with `--json`. |
+| `generate` | `--feature` | `-f` | Feature name (e.g., `booking`, `userProfile`). Required in `--headless` / `--json-output` mode. |
+| `generate` | `--class` | `-c` | Root model class name in PascalCase (e.g., `Payment`). Required in `--headless` / `--json-output` mode. |
 | `generate` | `--crud` | `-m` | Comma-separated subset of `list,get,add,update,delete` (defaults to all in `--headless` mode). |
 | `generate` | `--components` | `-o` | `all` or comma-separated subset of: `entity`, `model`, `usecase`/`usecases`, `repository`, `binding`/`bindings`, `remotedata`/`data`, `controller`, `page`, `form`, `route`. |
 | `generate` | `--headless` | — | Run non-interactively without prompts (exits non-zero on validation or generation errors). |
+| `generate` | `--dry-run` | — | Validate inputs and report planned creations, updates, and skips without writing to disk. |
+| `generate` | `--force` | — | Overwrite existing non-incremental generated files (`false` skips them safely while continuing incremental merges). |
+| `generate` | `--json-output` | — | Emit a single valid JSON object to `stdout` (no ANSI codes or banner) on both success and failure. |
 
 ---
 
@@ -168,16 +239,16 @@ Save this as `tool/schema.json` (see [example/tool/schema.json](example/tool/sch
 }
 ```
 
-For programmatic usage in Dart, see [example/example.dart](example/example.dart).
+For programmatic usage in Dart (including `dryRun` and `GenerationResult`), see [example/example.dart](example/example.dart).
 
 ---
 
 ## Quality Assurance
 
 - **Strict Static Analysis**: Passes `dart analyze --fatal-infos --fatal-warnings` with strict casts, strict inference, strict raw types, and `public_member_api_docs`.
-- **Comprehensive Testing**: **92 tests** (~93.5% line coverage across executable `lib/` files) covering helpers, CLI commands, end-to-end subprocess runs, incremental merges, edge cases, and regression fixes.
-- **Generated-Code Verification**: Offline integration tests run `dart analyze --fatal-warnings` on generated GetConnect and Dio projects (including nested objects, primitive lists, irregular plurals, multi-word camelCase features, and Dart reserved keywords).
-- **CI/CD**: Automated GitHub Actions verify formatting, strict static analysis, tests, Dartdoc, and `pub publish --dry-run`.
+- **Comprehensive Parallel Testing**: **112 tests** (~96.9% line coverage across 33 `lib/` files) running safely in parallel (no `dart_test.yaml` serial workaround), covering helpers, CLI commands, interactive `stdin` flows, AI templates/markers, end-to-end subprocess runs, incremental merges, edge cases, and regression fixes.
+- **Generated-Code Verification**: Offline integration tests run `dart analyze --fatal-warnings` on generated GetConnect and Dio projects (including `update` CRUD, nested objects, primitive lists, irregular plurals, multi-word camelCase features, and Dart reserved keywords).
+- **Cross-Platform CI/CD**: Automated GitHub Actions run formatting, strict static analysis, and parallel tests on `ubuntu-latest`, `macos-latest`, and `windows-latest`, plus `dart doc --dry-run` and `dart pub publish --dry-run` on `ubuntu-latest`.
 
 ---
 
@@ -186,6 +257,7 @@ For programmatic usage in Dart, see [example/example.dart](example/example.dart)
 - **`pubspec.yaml not found in current directory`**: Run `fcg init` or `fcg generate` from your Flutter project root folder.
 - **`fcg: command not found`**: Ensure Dart's global bin directory (`~/.pub-cache/bin` on macOS/Linux, `%LOCALAPPDATA%\Pub\Cache\bin` on Windows) is in your `PATH`.
 - **JetBrains plugin reports "Version Mismatch"**: Upgrade the global CLI with `dart pub global activate fast_clean_generator`.
+- **Existing entity/model skipped during regeneration**: By default (`--force` not set), `fcg generate` preserves existing non-incremental files and emits a warning. Pass `--force` to overwrite them intentionally.
 - **Empty list or nested fields in generated forms**: Nested objects and lists are intentionally preserved from `initialData` on submit rather than rendered as plain text inputs.
 
 ---

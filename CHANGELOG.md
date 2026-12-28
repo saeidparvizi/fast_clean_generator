@@ -1,3 +1,30 @@
+## 1.4.0
+
+### Added
+- **AI-Native `fcg ai-init` Command**: Installs concise, idempotent agent skills and rules for Antigravity, Claude Code, Cursor, Codex, Gemini CLI, and GitHub Copilot:
+  - `.agents/skills/fast-clean-architecture/SKILL.md` (`skill` target, valid Agent Skills YAML frontmatter)
+  - `.cursor/rules/fast-clean-architecture.mdc` (`cursor` target, valid Cursor MDC frontmatter)
+  - `AGENTS.md` (`agents` target, marker-guarded section preserving existing user instructions)
+  - `.github/copilot-instructions.md` (`copilot` target, marker-guarded section preserving existing user instructions)
+  - Supports `--target` (comma-separated: `all`, `skill`, `cursor`, `copilot`, `agents`), `--dry-run`, `--force`, and `--json-output`.
+- **AI-Native Flags on `fcg generate`**:
+  - `--dry-run`: Runs full validation, schema parsing, and planning without writing or modifying any file on disk.
+  - `--force`: Controls explicit overwrite behavior for existing non-incremental files (entities, models, use cases, pages, dialogs, forms). When `false`, existing non-incremental files are skipped safely with a warning while incremental files continue to merge.
+  - `--json-file <path>`: Reads the JSON schema strictly from a UTF-8 file path (mutually exclusive with `--json`).
+  - `--json-output`: Emits a single strictly valid JSON object to `stdout` (zero ANSI color codes or banner noise) on both success and error paths (`ok`, `version`, `command`, `dryRun`, `feature`, `className`, `created`, `updated`, `skipped`, `warnings`, `error`).
+- **Structured `GenerationResult` API**: `GeneratorEngine.generate(...)` now returns a `GenerationResult` containing exact relative POSIX paths for `createdFiles`, `updatedFiles`, `skippedFiles`, plus `warnings` and `dryRun`.
+- **Injectable `workingDirectory` and `CliIO`**: `GeneratorEngine`, `GenerateCodeCommand`, `InitProjectCommand`, `CreateProjectCommand`, `AiInitCommand`, `detectProjectName`, `loadJson`, `loadJsonFile`, `buildRepositoryContent`, `buildRepositoryImplContent`, `buildRemoteDataContent`, `generateAppRoutes`, and `generateFeatureAppPages` accept optional `workingDirectory` and I/O callbacks for isolated, deterministic execution.
+
+### Fixed
+- **List Controller `update` Method**: Generated plural list controllers now emit `update<Model>(<Model>Entity <model>)` when `update` CRUD is selected, matching the already-injected `update<Model>UseCase` constructor parameter and updating the matching item inside the `RxList`.
+- **Strict-Casts Compliance in `fromJsonList`**: Generated `fromJsonList` helpers now cast each item with `as Map<String, dynamic>`.
+- **Interactive Component Selection**: Answering `a` (`all`) during interactive component prompts now keeps any earlier `n` skips instead of silently flipping them back to `true`, matching the printed message (`Generating all remaining components.`).
+
+### Improved
+- Removed the serial `dart_test.yaml` (`concurrency: 1`) workaround after eliminating global `Directory.current` and `exitCode` mutations across the entire test suite; verified parallel execution reliably across consecutive runs.
+- Expanded GitHub Actions CI to a cross-platform OS matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`), running `dart doc --dry-run` and `dart pub publish --dry-run` on `ubuntu-latest`.
+- Added comprehensive unit, interactive `stdin`, `ai-init`, `--dry-run`, `--force`, `--json-file`, `--json-output`, Dio `update` CRUD offline `dart analyze`, and CLI subprocess E2E tests.
+
 ## 1.3.0
 
 ### Added

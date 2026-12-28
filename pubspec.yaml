@@ -1,6 +1,6 @@
 name: fast_clean_generator
 description: CLI and library code generator that scaffolds Flutter Clean Architecture layers with GetX state management, CRUD use cases, routing, and recursive JSON models.
-version: 1.3.0
+version: 1.4.0
 homepage: https://github.com/saeidparvizi/fast_clean_generator
 repository: https://github.com/saeidparvizi/fast_clean_generator
 issue_tracker: https://github.com/saeidparvizi/fast_clean_generator/issues
