@@ -1,6 +1,11 @@
 import 'dart:io';
 import '../exceptions/generator_exception.dart';
 
+/// Detects the Dart/Flutter package name from `pubspec.yaml` in the current
+/// directory.
+///
+/// Throws a [ProjectException] if `pubspec.yaml` is missing, unreadable, or
+/// does not declare a valid `name:` field.
 String detectProjectName() {
   final pubspecFile = File('pubspec.yaml');
 
@@ -13,8 +18,10 @@ String detectProjectName() {
 
   try {
     final content = pubspecFile.readAsStringSync();
-    final nameMatch = RegExp(r'^\s*name:\s*([a-z0-9_]+)', multiLine: true)
-        .firstMatch(content);
+    final nameMatch = RegExp(
+      r'''^name:\s*['"]?([a-zA-Z0-9_]+)['"]?\s*(?:#.*)?$''',
+      multiLine: true,
+    ).firstMatch(content);
 
     if (nameMatch != null && nameMatch.groupCount >= 1) {
       final name = nameMatch.group(1)!.trim();

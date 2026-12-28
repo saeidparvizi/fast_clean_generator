@@ -1,4 +1,77 @@
-// tool/helpers/naming_helpers.dart
+/// Current package version string kept in sync with `pubspec.yaml`.
+const String kGeneratorVersion = '1.2.7';
+
+const Set<String> _dartReservedKeywords = {
+  'abstract',
+  'as',
+  'assert',
+  'async',
+  'await',
+  'break',
+  'case',
+  'catch',
+  'class',
+  'const',
+  'continue',
+  'covariant',
+  'default',
+  'deferred',
+  'do',
+  'dynamic',
+  'else',
+  'enum',
+  'export',
+  'extends',
+  'extension',
+  'external',
+  'factory',
+  'false',
+  'final',
+  'finally',
+  'for',
+  'function',
+  'get',
+  'hide',
+  'if',
+  'implements',
+  'import',
+  'in',
+  'interface',
+  'is',
+  'late',
+  'library',
+  'mixin',
+  'native',
+  'new',
+  'null',
+  'on',
+  'operator',
+  'part',
+  'patch',
+  'required',
+  'rethrow',
+  'return',
+  'set',
+  'show',
+  'static',
+  'super',
+  'switch',
+  'sync',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typedef',
+  'var',
+  'void',
+  'while',
+  'with',
+  'yield',
+};
+
+/// Infers the Dart type name for an entity field from its sample JSON [value].
+///
+/// Uses [key] to derive nested entity type names for maps and lists of maps.
 String dartTypeForEntity(dynamic value, String key) {
   if (value is int) {
     return 'int';
@@ -32,6 +105,10 @@ String dartTypeForEntity(dynamic value, String key) {
   return 'String';
 }
 
+/// Converts [s] to `camelCase` and escapes Dart reserved keywords.
+///
+/// For example, `'user_profile'` becomes `'userProfile'` and `'class'`
+/// becomes `'classValue'`.
 String toCamel(String s) {
   final pascal = toPascal(s);
   if (pascal.isEmpty) {
@@ -42,117 +119,77 @@ String toCamel(String s) {
 }
 
 String _escapeReservedKeyword(String name) {
-  const reservedKeywords = {
-    'abstract',
-    'as',
-    'assert',
-    'async',
-    'await',
-    'break',
-    'case',
-    'catch',
-    'class',
-    'const',
-    'continue',
-    'covariant',
-    'default',
-    'deferred',
-    'do',
-    'dynamic',
-    'else',
-    'enum',
-    'export',
-    'extends',
-    'extension',
-    'external',
-    'factory',
-    'false',
-    'final',
-    'finally',
-    'for',
-    'function',
-    'get',
-    'hide',
-    'if',
-    'implements',
-    'import',
-    'in',
-    'interface',
-    'is',
-    'late',
-    'library',
-    'mixin',
-    'native',
-    'new',
-    'null',
-    'on',
-    'operator',
-    'part',
-    'patch',
-    'required',
-    'rethrow',
-    'return',
-    'set',
-    'show',
-    'static',
-    'super',
-    'switch',
-    'sync',
-    'this',
-    'throw',
-    'true',
-    'try',
-    'typedef',
-    'var',
-    'void',
-    'while',
-    'with',
-    'yield',
-  };
-
-  if (reservedKeywords.contains(name)) {
+  if (_dartReservedKeywords.contains(name)) {
     return '${name}Value';
   }
   return name;
 }
 
+/// Converts snake_case, kebab-case, or separated text [s] to `PascalCase`.
+///
+/// Non-alphanumeric separators (such as spaces, hyphens, underscores, or
+/// punctuation) are removed and used as word boundaries. Names starting with a
+/// digit are prefixed with `'Item'` to produce a valid public Dart identifier.
 String toPascal(String s) {
-  final t = s.replaceAll('-', '_');
-  if (t.isEmpty) {
-    return t;
+  final trimmed = s.trim();
+  if (trimmed.isEmpty) {
+    return '';
   }
-  return t
-      .split('_')
-      .map((p) => p.isEmpty ? '' : p[0].toUpperCase() + p.substring(1))
+
+  final parts = trimmed
+      .split(RegExp(r'[^a-zA-Z0-9]+'))
+      .where((part) => part.isNotEmpty)
+      .map((part) => part[0].toUpperCase() + part.substring(1))
       .join();
+
+  if (parts.isEmpty) {
+    return '';
+  }
+
+  if (RegExp(r'^[0-9]').hasMatch(parts)) {
+    return 'Item$parts';
+  }
+
+  return parts;
 }
 
-String toSnakeFromKey(String key) => key.replaceAll('-', '_').toLowerCase();
+/// Converts a JSON [key] with hyphens or spaces to lowercase `snake_case`.
+String toSnakeFromKey(String key) =>
+    key.trim().replaceAll(RegExp(r'[\s-]+'), '_').toLowerCase();
 
+/// Converts a `PascalCase`, `camelCase`, or separated [name] to `snake_case`.
+///
+/// For example, `'XMLHttpClient'` becomes `'xml_http_client'`.
 String toSnakeFromName(String name) {
-  if (name.isEmpty) {
-    return name;
+  final trimmed = name.trim();
+  if (trimmed.isEmpty) {
+    return '';
   }
-  // 1) Insert underscore between lower->Upper (e.g. "carAvailability" -> "car_Availability")
-  var s = name.replaceAllMapped(
+
+  // 1) Insert underscore between lower/digit -> Upper (e.g. "carAvailability" -> "car_Availability").
+  var s = trimmed.replaceAllMapped(
     RegExp(r'([a-z0-9])([A-Z])'),
     (m) => '${m[1]}_${m[2]}',
   );
 
   // 2) Insert underscore between contiguous uppercase groups followed by lowercase
-  //    (e.g. "XMLHttp" -> "XML_Http")
+  //    (e.g. "XMLHttp" -> "XML_Http").
   s = s.replaceAllMapped(
     RegExp(r'([A-Z]+)([A-Z][a-z])'),
     (m) => '${m[1]}_${m[2]}',
   );
 
-  // 3) replace hyphens and multiple underscores, then lowercase
-  s = s.replaceAll('-', '_');
+  // 3) Replace non-alphanumeric separators, collapse underscores, trim edges.
+  s = s.replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_');
   s = s.replaceAll(RegExp(r'_+'), '_');
+  s = s.replaceAll(RegExp(r'^_+|_+$'), '');
 
   return s.toLowerCase();
 }
 
+/// Returns a basic English plural form for [word].
+///
+/// Handles consonant + `y` (`ies`), sibilant endings (`es`), and default `s`.
 String pluralize(String word) {
   if (word.isEmpty) {
     return word;
@@ -180,18 +217,14 @@ String pluralize(String word) {
   return '${word}s';
 }
 
-// tool/helpers/naming_helpers.dart
-
-// Add this function
+/// Converts snake_case, kebab-case, or camelCase [text] to `Title Case`.
 String toTitleCase(String text) {
   if (text.isEmpty) {
     return text;
   }
 
-  // Handle snake_case, camelCase, and kebab-case
   final words = text
-      .replaceAll('_', ' ')
-      .replaceAll('-', ' ')
+      .replaceAll(RegExp(r'[^a-zA-Z0-9]+'), ' ')
       .replaceAllMapped(RegExp(r'([A-Z])'), (match) => ' ${match.group(1)}')
       .toLowerCase()
       .split(' ')
@@ -205,9 +238,13 @@ String toTitleCase(String text) {
   }).join(' ');
 }
 
-// Identifies the ID field from the JSON schema
+/// Identifies the primary ID field name in [jsonSchema].
+///
+/// Checks common names (`id`, `uuid`, `_id`, `identifier`, `uid`), then
+/// `<className>_id` when [className] is provided, then any key ending with
+/// `_id`, falling back to `'id'`.
 String identifyIdField(Map<String, dynamic> jsonSchema, [String? className]) {
-  final commonIdFields = ['id', 'uuid', '_id', 'identifier', 'uid'];
+  const commonIdFields = ['id', 'uuid', '_id', 'identifier', 'uid'];
 
   // 1. Check for direct common ID names
   for (final field in commonIdFields) {
@@ -228,4 +265,36 @@ String identifyIdField(Map<String, dynamic> jsonSchema, [String? className]) {
 
   // 4. Default fallback
   return 'id';
+}
+
+/// Escapes [value] for safe embedding inside a single-quoted Dart literal.
+String escapeDartSingleQuoted(String value) {
+  return value
+      .replaceAll(r'\', r'\\')
+      .replaceAll("'", r"\'")
+      .replaceAll(r'$', r'\$')
+      .replaceAll('\n', r'\n')
+      .replaceAll('\r', r'\r');
+}
+
+/// Whether [name] is a safe, non-empty feature or root class name.
+///
+/// Accepts ASCII letters, digits, underscores, and hyphens starting with a
+/// letter, preventing path traversal and invalid Dart identifiers.
+bool isValidIdentifierInput(String name) {
+  final trimmed = name.trim();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  return RegExp(r'^[a-zA-Z][a-zA-Z0-9_-]*$').hasMatch(trimmed);
+}
+
+/// Whether [name] is a valid Dart package name (lowercase snake_case) and not
+/// a Dart reserved keyword.
+bool isValidDartPackageName(String name) {
+  final trimmed = name.trim();
+  if (trimmed.isEmpty || _dartReservedKeywords.contains(trimmed)) {
+    return false;
+  }
+  return RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(trimmed);
 }

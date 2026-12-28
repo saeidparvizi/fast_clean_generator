@@ -1,25 +1,21 @@
-// tool/helpers/file_helpers.dart
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
+/// Writes [content] to [path], creating parent directories as needed.
+///
+/// When [appendIfExists] is `true` and the file already exists, [content] is
+/// appended only if its trimmed text is not already present.
 Future<void> writeFile(
   String path,
   String content, {
   bool appendIfExists = false,
 }) async {
-  final f = File(path);
+  final f = File(p.normalize(path));
   await f.create(recursive: true);
 
-  // if (appendIfExists && await f.exists()) {
-  //   final oldContent = await f.readAsString();
-  //   if (!oldContent.contains(content.trim())) {
-  //     final newContent = '${oldContent.trim()}\n\n${content.trim()}';
-  //     await f.writeAsString(newContent);
-  //   }
-  // } else {
-  //   await f.writeAsString(content);
-  // }
   if (appendIfExists && f.existsSync()) {
-    final oldContent = f.readAsStringSync();
+    final oldContent = await f.readAsString();
     final trimmedNew = content.trim();
     // Append only if the exact block isn't already present
     if (!oldContent.contains(trimmedNew)) {
@@ -28,30 +24,54 @@ Future<void> writeFile(
         '',
         trimmedNew,
       ].join('\n');
-      f.writeAsStringSync('$joined\n'); // ensure trailing newline
+      await f.writeAsString('$joined\n');
     }
   } else {
-    // Write fresh with trailing newline (nice for diffs)
-    f.writeAsStringSync('${content.trimRight()}\n');
+    // Write fresh with trailing newline (clean for diffs)
+    await f.writeAsString('${content.trimRight()}\n');
   }
 }
 
+/// Inserts [importLine] into [src] if an identical import is not present.
+///
+/// Preserves existing leading comments and inserts after the last top-level
+/// `import` directive.
 String ensureImportOnce(String src, String importLine) {
+  final trimmedImport = importLine.trim();
   if (RegExp(
-    // '^' + RegExp.escape(importLine) + r'\s*$',
-    '^${RegExp.escape(importLine)}\\s*\$',
+    '^${RegExp.escape(trimmedImport)}\\s*\$',
     multiLine: true,
   ).hasMatch(src)) {
     return src;
   }
-  final importBlock = RegExp(
-    "^(import\\s+['\"](.+?)['\"];\\s*)+",
-    multiLine: true,
-  );
-  final match = importBlock.firstMatch(src);
-  if (match != null) {
-    final end = match.end;
-    return '${src.substring(0, end)}$importLine\n${src.substring(end)}';
+
+  final lines = src.split('\n');
+  int lastImportIndex = -1;
+  final importPattern = RegExp(r'''^\s*import\s+['"][^'"]+['"].*;\s*$''');
+
+  for (int i = 0; i < lines.length; i++) {
+    final trimmed = lines[i].trim();
+    if (importPattern.hasMatch(trimmed)) {
+      lastImportIndex = i;
+      continue;
+    }
+    // Stop scanning once declarations begin after comments/blank lines/imports
+    if (trimmed.isEmpty ||
+        trimmed.startsWith('//') ||
+        trimmed.startsWith('library') ||
+        trimmed.startsWith('part ')) {
+      continue;
+    }
+    break;
   }
-  return '$importLine\n$src';
+
+  if (lastImportIndex >= 0) {
+    lines.insert(lastImportIndex + 1, trimmedImport);
+    return lines.join('\n');
+  }
+
+  if (src.isEmpty) {
+    return '$trimmedImport\n';
+  }
+  return '$trimmedImport\n$src';
 }

@@ -36,6 +36,10 @@ class GenerateOptions {
   /// Whether to generate Route definitions.
   final bool generateRoute;
 
+  /// Creates a [GenerateOptions] configuration.
+  ///
+  /// All layer toggles default to `true`, and [crudMethods] defaults to all
+  /// five operations (`list`, `get`, `add`, `update`, `delete`).
   GenerateOptions({
     this.crudMethods = const ['list', 'get', 'add', 'update', 'delete'],
     this.generateEntity = true,
