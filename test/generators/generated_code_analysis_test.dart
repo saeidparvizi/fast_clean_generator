@@ -808,8 +808,6 @@ class AsyncValue<T> {
   const AsyncValue.loading();
   const AsyncValue.error(Object error, StackTrace stackTrace);
 
-  T? get valueOrNull => null;
-
   R when<R>({
     required R Function(T data) data,
     required R Function(Object error, StackTrace stackTrace) error,
@@ -839,6 +837,7 @@ class _AutoDisposeFutureProviderFamily<T, Arg> {
 abstract class Ref {
   T watch<T>(_ProviderBase<T> provider);
   T read<T>(_ProviderBase<T> provider);
+  void invalidateSelf();
 }
 
 class _ProviderBase<T> {
@@ -1204,18 +1203,77 @@ dependencies:
       expect(appRouter, contains('...catalogRoutes,'));
       expect(appRouter, contains('...ordersRoutes,'));
 
-      final blocState = File(
+      final blocDir = p.join(
+        tempDir.path,
+        'lib',
+        'features',
+        'catalog',
+        'presentation',
+        'bloc',
+      );
+      final blocFile =
+          File(p.join(blocDir, 'category_bloc.dart')).readAsStringSync();
+      expect(blocFile, contains("part 'category_event.dart';"));
+      expect(blocFile, contains("part 'category_state.dart';"));
+
+      final blocEvent =
+          File(p.join(blocDir, 'category_event.dart')).readAsStringSync();
+      expect(blocEvent, startsWith("part of 'category_bloc.dart';"));
+      expect(blocEvent, isNot(contains('import ')));
+
+      final blocState =
+          File(p.join(blocDir, 'category_state.dart')).readAsStringSync();
+      expect(blocState, startsWith("part of 'category_bloc.dart';"));
+      expect(blocState, isNot(contains('import ')));
+      expect(blocState, contains('sealed class CategoryState'));
+
+      final pagesDir = p.join(
+        tempDir.path,
+        'lib',
+        'features',
+        'catalog',
+        'presentation',
+        'pages',
+      );
+      final listScreen =
+          File(p.join(pagesDir, 'categories_screen.dart')).readAsStringSync();
+      expect(listScreen, contains('context.push<bool>'));
+      expect(listScreen, contains('changed == true && context.mounted'));
+      expect(listScreen, isNot(contains('category_event.dart')));
+      expect(listScreen, isNot(contains('category_state.dart')));
+
+      final addScreen =
+          File(p.join(pagesDir, 'add_category_screen.dart')).readAsStringSync();
+      expect(addScreen, contains('context.pop(true);'));
+      expect(addScreen, isNot(contains('category_event.dart')));
+      expect(addScreen, isNot(contains('category_state.dart')));
+
+      final editScreen = File(p.join(pagesDir, 'edit_category_screen.dart'))
+          .readAsStringSync();
+      expect(editScreen, contains('context.pop(true);'));
+      expect(editScreen, contains('if (resolved == null)'));
+      expect(editScreen, contains('Go Back'));
+      expect(editScreen, isNot(contains('category_event.dart')));
+      expect(editScreen, isNot(contains('category_state.dart')));
+
+      // Incremental Orders BLoC keeps part/part-of layout intact.
+      final ordersBloc = File(
         p.join(
           tempDir.path,
           'lib',
           'features',
-          'catalog',
+          'orders',
           'presentation',
           'bloc',
-          'category_state.dart',
+          'order_bloc.dart',
         ),
       ).readAsStringSync();
-      expect(blocState, contains('sealed class CategoryState'));
+      expect(ordersBloc, contains("part 'order_event.dart';"));
+      expect(ordersBloc, contains("part 'order_state.dart';"));
+      expect(
+        ordersBloc.indexOf('import '),
+        lessThan(ordersBloc.indexOf("part 'order_event.dart';")),
+      );
 
       final pubGet = await Process.run(
         'dart',
@@ -1290,11 +1348,53 @@ dependencies:
           'category_cubit.dart',
         ),
       );
+      final cubitContent = cubitFile.readAsStringSync();
       expect(cubitFile.existsSync(), isTrue);
-      expect(
-        cubitFile.readAsStringSync(),
-        contains('extends Cubit<CategoryState>'),
-      );
+      expect(cubitContent, contains('extends Cubit<CategoryState>'));
+      expect(cubitContent, contains("part 'category_state.dart';"));
+
+      final cubitState = File(
+        p.join(
+          tempDir.path,
+          'lib',
+          'features',
+          'catalog',
+          'presentation',
+          'cubit',
+          'category_state.dart',
+        ),
+      ).readAsStringSync();
+      expect(cubitState, startsWith("part of 'category_cubit.dart';"));
+      expect(cubitState, isNot(contains('import ')));
+
+      final cubitListScreen = File(
+        p.join(
+          tempDir.path,
+          'lib',
+          'features',
+          'catalog',
+          'presentation',
+          'pages',
+          'categories_screen.dart',
+        ),
+      ).readAsStringSync();
+      expect(cubitListScreen, contains('context.push<bool>'));
+      expect(cubitListScreen, contains('changed == true && context.mounted'));
+      expect(cubitListScreen, isNot(contains('category_state.dart')));
+
+      final cubitEditScreen = File(
+        p.join(
+          tempDir.path,
+          'lib',
+          'features',
+          'catalog',
+          'presentation',
+          'pages',
+          'edit_category_screen.dart',
+        ),
+      ).readAsStringSync();
+      expect(cubitEditScreen, contains('if (resolved == null)'));
+      expect(cubitEditScreen, contains('Go Back'));
 
       final pubGet = await Process.run(
         'dart',
@@ -1386,7 +1486,16 @@ dependencies:
             GenerateOptions(crudMethods: ['get', 'add', 'update', 'delete']),
       );
 
-      // Assert zero GetX and zero get_it imports across all generated Dart files
+      // 3. List+update feature without `get` to exercise direct null fallback
+      await engine.generate(
+        jsonOrPath: '{"id": 5, "label": "Urgent"}',
+        rootClass: 'Tag',
+        feature: 'tags',
+        crudMethods: ['list', 'update'],
+        options: GenerateOptions(crudMethods: ['list', 'update']),
+      );
+
+      // Assert Riverpod 2.x/3.x invariants across all generated Dart files
       final libDir = Directory(p.join(tempDir.path, 'lib'));
       for (final entity in libDir.listSync(recursive: true)) {
         if (entity is File && entity.path.endsWith('.dart')) {
@@ -1401,14 +1510,40 @@ dependencies:
             isNot(contains('package:get_it/')),
             reason: 'Unexpected package:get_it/ import in ${entity.path}',
           );
+          expect(
+            content,
+            isNot(contains('valueOrNull')),
+            reason: 'Unexpected valueOrNull in ${entity.path}',
+          );
+          expect(
+            content,
+            isNot(contains('apiProviderProvider')),
+            reason: 'Unexpected apiProviderProvider in ${entity.path}',
+          );
+          expect(
+            content,
+            isNot(contains('AutoDisposeAsyncNotifier')),
+            reason: 'Unexpected AutoDisposeAsyncNotifier in ${entity.path}',
+          );
+          expect(
+            content,
+            isNot(contains('StateNotifier')),
+            reason: 'Unexpected StateNotifier in ${entity.path}',
+          );
         }
       }
+
+      final coreProviders = File(
+        p.join(tempDir.path, 'lib', 'core', 'providers', 'core_providers.dart'),
+      ).readAsStringSync();
+      expect(coreProviders, contains('final apiClientProvider ='));
 
       final appRouter = File(
         p.join(tempDir.path, 'lib', 'core', 'routes', 'app_router.dart'),
       ).readAsStringSync();
       expect(appRouter, contains('...catalogRoutes,'));
       expect(appRouter, contains('...ordersRoutes,'));
+      expect(appRouter, contains('...tagsRoutes,'));
 
       final notifierFile = File(
         p.join(
@@ -1421,10 +1556,56 @@ dependencies:
           'category_notifier.dart',
         ),
       );
+      final notifierContent = notifierFile.readAsStringSync();
       expect(
-        notifierFile.readAsStringSync(),
+        notifierContent,
         contains('extends AsyncNotifier<List<CategoryEntity>>'),
       );
+      expect(notifierContent, contains('ref.invalidateSelf();'));
+
+      final riverpodAddScreen = File(
+        p.join(
+          tempDir.path,
+          'lib',
+          'features',
+          'catalog',
+          'presentation',
+          'pages',
+          'add_category_screen.dart',
+        ),
+      ).readAsStringSync();
+      expect(riverpodAddScreen, contains('context.pop();'));
+      expect(riverpodAddScreen, isNot(contains('context.pop(true);')));
+
+      final riverpodEditScreen = File(
+        p.join(
+          tempDir.path,
+          'lib',
+          'features',
+          'catalog',
+          'presentation',
+          'pages',
+          'edit_category_screen.dart',
+        ),
+      ).readAsStringSync();
+      expect(riverpodEditScreen, contains('context.pop();'));
+      expect(riverpodEditScreen, isNot(contains('context.pop(true);')));
+      expect(riverpodEditScreen, contains('_buildMissingDataFallback'));
+      expect(riverpodEditScreen, contains('Go Back'));
+
+      final tagEditScreen = File(
+        p.join(
+          tempDir.path,
+          'lib',
+          'features',
+          'tags',
+          'presentation',
+          'pages',
+          'edit_tag_screen.dart',
+        ),
+      ).readAsStringSync();
+      expect(tagEditScreen, contains('_buildMissingDataFallback'));
+      expect(tagEditScreen, contains('Go Back'));
 
       final pubGet = await Process.run(
         'dart',
