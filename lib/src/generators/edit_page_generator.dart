@@ -1,6 +1,6 @@
-// tool/generators/edit_page_generator.dart
 import '../helpers/naming_helpers.dart';
 
+/// Generates the edit-item screen widget for [className] in [feature].
 String generateEditScreen({
   required String className,
   required String feature,
@@ -9,7 +9,6 @@ String generateEditScreen({
 }) {
   final pascalModel = toPascal(className);
   final snakeModel = toSnakeFromName(className);
-  // final camelModel = toCamel(className);
 
   final buffer = StringBuffer();
 
@@ -35,10 +34,10 @@ String generateEditScreen({
   buffer.writeln(
     '    final controller = Get.find<${pascalModel}Controller>();',
   );
-  buffer.writeln('    ');
+  buffer.writeln();
   buffer.writeln('    return Scaffold(');
   buffer.writeln('      appBar: AppAppbar(');
-  buffer.writeln('        title: \'Edit $pascalModel\',');
+  buffer.writeln("        title: 'Edit $pascalModel',");
   buffer.writeln('        leading: IconButton(');
   buffer.writeln('          icon: const Icon(Icons.arrow_back),');
   buffer.writeln('          onPressed: () => Get.back(),');

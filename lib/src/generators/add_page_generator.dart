@@ -1,12 +1,13 @@
-// tool/generators/add_page_generator.dart
 import '../helpers/naming_helpers.dart';
 
+/// Generates the add-item screen widget for [className] in [feature].
 String generateAddScreen({
   required String className,
   required String feature,
   required String projectName,
 }) {
   final pascalModel = toPascal(className);
+  final camelModel = toCamel(className);
   final pluralPascalModel = pluralize(pascalModel);
   final snakeModel = toSnakeFromName(className);
   final pluralSnakeModel = toSnakeFromName(pluralPascalModel);
@@ -34,7 +35,7 @@ String generateAddScreen({
   buffer.writeln('  Widget build(BuildContext context) {');
   buffer.writeln('    return Scaffold(');
   buffer.writeln('      appBar: AppAppbar(');
-  buffer.writeln('        title: \'Add $pascalModel\',');
+  buffer.writeln("        title: 'Add $pascalModel',");
   buffer.writeln('        leading: IconButton(');
   buffer.writeln('          icon: const Icon(Icons.arrow_back),');
   buffer.writeln('          onPressed: () => Get.back(),');
@@ -44,7 +45,7 @@ String generateAddScreen({
   buffer.writeln('        padding: const EdgeInsets.all(16.0),');
   buffer.writeln('        child: ${pascalModel}Form(');
   buffer.writeln(
-    '          onSubmit: ($snakeModel) => Get.find<${pluralPascalModel}Controller>().add$pascalModel($snakeModel),',
+    '          onSubmit: ($camelModel) => Get.find<${pluralPascalModel}Controller>().add$pascalModel($camelModel),',
   );
   buffer.writeln('        ),');
   buffer.writeln('      ),');

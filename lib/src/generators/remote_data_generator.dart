@@ -1,11 +1,15 @@
-// tool/generators/remotedata_generator.dart
 import 'dart:developer';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
+import '../helpers/file_helpers.dart';
 import '../helpers/naming_helpers.dart';
 
+/// Whether debug logging is enabled for remote data source generation.
 const bool kDebugMode = true;
 
+/// Creates or incrementally updates the remote data source for [feature].
 Future<void> generateRemoteData({
   required String projectName,
   required String feature,
@@ -18,55 +22,49 @@ Future<void> generateRemoteData({
   final snakeFeature = toSnakeFromName(feature);
   final snakeClass = toSnakeFromName(className);
 
-  final dataSourcePath =
-      'lib/features/$feature/data/data_sources/${snakeFeature}_remote_data.dart';
+  final dataSourcePath = p.join(
+    'lib',
+    'features',
+    feature,
+    'data',
+    'data_sources',
+    '${snakeFeature}_remote_data.dart',
+  );
   final modelImport =
       "import 'package:$projectName/features/$feature/data/models/${snakeClass}_model.dart';";
+  final needsModelImport = crudMethods.any((m) => m.toLowerCase() != 'delete');
 
   final abstractClass = '''
 import 'package:get/get.dart';
 import 'package:$projectName/core/data/network/api_provider.dart';
-import 'package:$projectName/core/exceptions/server_exception.dart';
 import 'package:$projectName/core/helpers/api_helper.dart';
-$modelImport
 
 abstract class ${pascalFeature}RemoteData {
 ''';
 
   final implClassHeader = '''
 class ${pascalFeature}RemoteDataImp implements ${pascalFeature}RemoteData {
-
   ${pascalFeature}RemoteDataImp();
 
   final ApiProvider apiProvider = Get.find<ApiProvider>();
   final ApiHelper apiHelper = Get.find<ApiHelper>();
-
 ''';
 
   final file = File(dataSourcePath);
   if (!file.existsSync()) {
     await file.create(recursive: true);
-    await file.writeAsString('$abstractClass\n}\n$implClassHeader\n}');
+    await file.writeAsString('$abstractClass}\n\n$implClassHeader}\n');
     if (kDebugMode) {
-      log('🆕 RemoteData created: $dataSourcePath');
+      log('RemoteData created: $dataSourcePath');
     }
   }
 
-  // if (!file.existsSync()) {
-  //   file.createSync(recursive: true);
-  //   file.writeAsStringSync('$abstractClass\n$implClassHeader');
-  //   if (kDebugMode) {
-  //     log('🆕 RemoteData created: $dataSourcePath');
-  //   }
-  // }
-
   var src = await file.readAsString();
 
-  if (!src.contains(modelImport)) {
-    src = '$modelImport\n$src';
+  if (needsModelImport) {
+    src = ensureImportOnce(src, modelImport);
   }
 
-  // اضافه کردن متدهای CRUD
   for (final method in crudMethods) {
     String methodName;
     String returnType;
@@ -126,8 +124,8 @@ class ${pascalFeature}RemoteDataImp implements ${pascalFeature}RemoteData {
         returnType = 'Future<Map<String, dynamic>>';
         body = '''
     return apiHelper.handleRequest<Map<String, dynamic>>(
-      request: () => apiProvider.delete('/$snakeFeature/$snakeClass/',),
-      onSuccess: (json) => json,
+      request: () => apiProvider.delete('/$snakeFeature/$snakeClass/', data: params),
+      onSuccess: (json) => json as Map<String, dynamic>,
       debugLabel: '$methodName',
     );
 ''';
@@ -137,17 +135,18 @@ class ${pascalFeature}RemoteDataImp implements ${pascalFeature}RemoteData {
         continue;
     }
 
-    final methodExists = RegExp(r'\b' + methodName + r'\s*\(').hasMatch(src);
+    final methodExists =
+        RegExp('\\b${RegExp.escape(methodName)}\\s*\\(').hasMatch(src);
     if (methodExists) {
       if (kDebugMode) {
-        log('ℹ️ Method $methodName already exists in $dataSourcePath');
+        log('Method $methodName already exists in $dataSourcePath');
       }
       continue;
     }
 
-    // اضافه کردن به abstract class
+    // Add method signature to abstract class
     final abstractMatch = RegExp(
-      r'abstract\s+class\s+' + pascalFeature + r'RemoteData\s*\{([\s\S]*?)\}',
+      'abstract\\s+class\\s+${RegExp.escape(pascalFeature)}RemoteData\\s*\\{([\\s\\S]*?)\\}',
       multiLine: true,
     ).firstMatch(src);
     if (abstractMatch != null) {
@@ -156,13 +155,9 @@ class ${pascalFeature}RemoteDataImp implements ${pascalFeature}RemoteData {
           '${src.substring(0, insertPos)}  $returnType $methodName(Map<String, dynamic> params);\n${src.substring(insertPos)}';
     }
 
-    // اضافه کردن به impl class
+    // Add implementation method to impl class
     final implMatch = RegExp(
-      r'class\s+' +
-          pascalFeature +
-          r'RemoteDataImp\s+implements\s+' +
-          pascalFeature +
-          r'RemoteData\s*\{([\s\S]*?)\}',
+      'class\\s+${RegExp.escape(pascalFeature)}RemoteDataImp\\s+implements\\s+${RegExp.escape(pascalFeature)}RemoteData\\s*\\{([\\s\\S]*?)\\}',
       multiLine: true,
     ).firstMatch(src);
     if (implMatch != null) {
@@ -172,11 +167,11 @@ class ${pascalFeature}RemoteDataImp implements ${pascalFeature}RemoteData {
   $returnType $methodName(Map<String, dynamic> params) {
 $body  }
 ''';
-      src = '${src.substring(0, classEnd)}\n$methodCode\n}';
+      src = '${src.substring(0, classEnd)}\n$methodCode}\n';
     }
 
     if (kDebugMode) {
-      log('✅ Method $methodName appended to $dataSourcePath');
+      log('Method $methodName appended to $dataSourcePath');
     }
   }
 

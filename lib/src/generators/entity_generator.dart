@@ -1,11 +1,15 @@
-// tool/generators/entity_generator.dart
 import '../helpers/naming_helpers.dart';
 
+/// Generates a domain entity class extending `Equatable` for [className].
+///
+/// Uses [data] to declare fields and [fileBase] to resolve nested entity
+/// import paths.
 String generateEntity(
   String className,
   Map<String, dynamic> data,
   Map<String, String> fileBase,
 ) {
+  final pascalClass = toPascal(className);
   final b = StringBuffer()
     ..writeln("import 'package:equatable/equatable.dart';");
 
@@ -22,11 +26,11 @@ String generateEntity(
     b.writeln(i);
   }
 
-  b.writeln('\nclass ${className}Entity extends Equatable {');
+  b.writeln('\nclass ${pascalClass}Entity extends Equatable {');
 
   if (data.isNotEmpty) {
-    b.writeln('  const ${className}Entity({');
-    for (var k in data.keys) {
+    b.writeln('  const ${pascalClass}Entity({');
+    for (final k in data.keys) {
       b.writeln('    required this.${toCamel(k)},');
     }
     b.writeln('  });\n');
@@ -35,7 +39,7 @@ String generateEntity(
       b.writeln('  final $type? ${toCamel(key)};');
     });
   } else {
-    b.writeln('  const ${className}Entity();\n');
+    b.writeln('  const ${pascalClass}Entity();\n');
   }
 
   b.writeln('\n  @override');

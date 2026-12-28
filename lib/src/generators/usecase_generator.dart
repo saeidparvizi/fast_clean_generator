@@ -1,7 +1,8 @@
-// tool/generators/usecase_generator.dart
+import 'package:path/path.dart' as p;
+
 import '../helpers/naming_helpers.dart';
 
-/// Generate multiple use cases based on CRUD methods
+/// Generates domain use case files mapped by relative path for [crudMethods].
 Future<Map<String, String>> generateUseCases({
   required String projectName,
   required String className,
@@ -11,6 +12,7 @@ Future<Map<String, String>> generateUseCases({
   final pascalClass = toPascal(className);
   final snakeClass = toSnakeFromName(className);
   final pascalFeature = toPascal(feature);
+  final snakeFeature = toSnakeFromName(feature);
   final Map<String, String> useCaseFiles = {};
 
   for (final method in crudMethods) {
@@ -23,8 +25,7 @@ Future<Map<String, String>> generateUseCases({
 
     switch (methodLower) {
       case 'get':
-        classSuffix = 'Get$pascalClass'
-            'UseCase';
+        classSuffix = 'Get${pascalClass}UseCase';
         callLine = 'repository.get$pascalClass(params)';
         fileName = 'get_${snakeClass}_usecase.dart';
         resultType = '${pascalClass}Entity';
@@ -38,22 +39,19 @@ Future<Map<String, String>> generateUseCases({
         resultType = 'List<${pascalClass}Entity>';
         break;
       case 'add':
-        classSuffix = 'Add$pascalClass'
-            'UseCase';
+        classSuffix = 'Add${pascalClass}UseCase';
         callLine = 'repository.add$pascalClass(params)';
         fileName = 'add_${snakeClass}_usecase.dart';
         resultType = '${pascalClass}Entity';
         break;
       case 'update':
-        classSuffix = 'Update$pascalClass'
-            'UseCase';
+        classSuffix = 'Update${pascalClass}UseCase';
         callLine = 'repository.update$pascalClass(params)';
         fileName = 'update_${snakeClass}_usecase.dart';
         resultType = '${pascalClass}Entity';
         break;
       case 'delete':
-        classSuffix = 'Delete$pascalClass'
-            'UseCase';
+        classSuffix = 'Delete${pascalClass}UseCase';
         callLine = 'repository.delete$pascalClass(params)';
         fileName = 'delete_${snakeClass}_usecase.dart';
         resultType = 'Map<String, dynamic>';
@@ -62,19 +60,22 @@ Future<Map<String, String>> generateUseCases({
         continue;
     }
 
+    final entityImport = methodLower != 'delete'
+        ? "import '../entities/${snakeClass}_entity.dart';\n"
+        : '';
+
     final content = '''
 import 'package:dartz/dartz.dart';
 import 'package:$projectName/core/exceptions/failure.dart';
 import 'package:$projectName/core/use_case/base_use_case.dart';
-import 'package:$projectName/features/$feature/domain/repositories/${toSnakeFromName(feature)}_repository.dart';
-${methodLower != 'delete' ? "import '../entities/${snakeClass}_entity.dart';\n" : ''}
+import 'package:$projectName/features/$feature/domain/repositories/${snakeFeature}_repository.dart';
+$entityImport
 typedef Params = Map<String, dynamic>;
 typedef Result = $resultType;
 
 class $classSuffix implements BaseUseCase<Result, Params> {
-
   $classSuffix({required this.repository});
-  
+
   final ${pascalFeature}Repository repository;
 
   @override
@@ -84,7 +85,8 @@ class $classSuffix implements BaseUseCase<Result, Params> {
 }
 ''';
 
-    final filePath = 'lib/features/$feature/domain/usecases/$fileName';
+    final filePath =
+        p.join('lib', 'features', feature, 'domain', 'usecases', fileName);
     useCaseFiles[filePath] = content;
   }
 

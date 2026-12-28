@@ -1,10 +1,8 @@
 import 'dart:io';
 
-import 'models/generate_options.dart';
-import 'helpers/file_helpers.dart';
-import 'helpers/json_helpers.dart';
-import 'helpers/naming_helpers.dart';
-import 'helpers/project_helpers.dart';
+import 'package:path/path.dart' as p;
+
+import 'exceptions/generator_exception.dart';
 import 'generators/add_page_generator.dart';
 import 'generators/app_pages_generator.dart';
 import 'generators/bindings_generator.dart';
@@ -13,6 +11,7 @@ import 'generators/delete_dialog_generator.dart';
 import 'generators/edit_page_generator.dart';
 import 'generators/entity_generator.dart';
 import 'generators/form_generator.dart';
+import 'generators/generate_app_routes.dart';
 import 'generators/model_generator.dart';
 import 'generators/page_generator.dart';
 import 'generators/remote_data_generator.dart';
@@ -20,19 +19,38 @@ import 'generators/repository_generator.dart';
 import 'generators/repository_impl_generator.dart';
 import 'generators/route_generator.dart';
 import 'generators/usecase_generator.dart';
-import 'generators/generate_app_routes.dart';
+import 'helpers/file_helpers.dart';
+import 'helpers/json_helpers.dart';
+import 'helpers/naming_helpers.dart';
+import 'helpers/project_helpers.dart';
+import 'models/generate_options.dart';
 
 /// The core engine responsible for generating code based on provided options.
 ///
 /// Use this class to programmatically trigger the code generation process.
+///
+/// ```dart
+/// final engine = GeneratorEngine();
+/// await engine.generate(
+///   jsonOrPath: '{"id": 1, "title": "Sample"}',
+///   rootClass: 'Task',
+///   feature: 'todo',
+///   crudMethods: ['list', 'get'],
+///   options: GenerateOptions(crudMethods: ['list', 'get']),
+/// );
+/// ```
 class GeneratorEngine {
-  /// Global project name (detected once)
+  /// The detected Flutter/Dart package name from `pubspec.yaml`.
   late String projectName;
 
   /// Main entry point for code generation logic.
   ///
   /// Takes a [jsonOrPath], [rootClass] name, [feature] name,
   /// and [crudMethods] to generate the full layer structure.
+  ///
+  /// Throws a [GenerationException] if [feature] or [rootClass] is invalid,
+  /// a [ProjectException] if `pubspec.yaml` is missing or invalid, or a
+  /// [JsonSchemaException] if the JSON schema cannot be loaded or parsed.
   Future<void> generate({
     required String jsonOrPath,
     required String rootClass,
@@ -40,6 +58,28 @@ class GeneratorEngine {
     required List<String> crudMethods,
     required GenerateOptions options,
   }) async {
+    final trimmedFeature = feature.trim();
+    final trimmedClass = rootClass.trim();
+
+    if (!isValidIdentifierInput(trimmedFeature)) {
+      throw GenerationException(
+        'Invalid feature name "$feature".',
+        'Use letters, digits, underscores, or hyphens starting with a letter.',
+      );
+    }
+    if (!isValidIdentifierInput(trimmedClass)) {
+      throw GenerationException(
+        'Invalid root class name "$rootClass".',
+        'Use letters, digits, underscores, or hyphens starting with a letter.',
+      );
+    }
+
+    final normalizedCrud = crudMethods
+        .map((m) => m.trim().toLowerCase())
+        .where((m) => m.isNotEmpty)
+        .toSet()
+        .toList();
+
     // Detect project name from pubspec.yaml (once)
     projectName = detectProjectName();
     print('Project name detected: $projectName');
@@ -53,20 +93,26 @@ class GeneratorEngine {
     // ──────────────────────────────────────────────
     final allModelData = <String, Map<String, dynamic>>{};
     final fileBaseMap = <String, String>{};
-    collectClasses(rootClass, jsonSchema, allModelData, fileBaseMap,
-        jsonKeyForThisClass: toSnakeFromName(rootClass));
+    collectClasses(
+      trimmedClass,
+      jsonSchema,
+      allModelData,
+      fileBaseMap,
+      jsonKeyForThisClass: toSnakeFromName(trimmedClass),
+    );
 
-    final className = rootClass; // e.g. "Support", "Ticket", etc.
+    final className = trimmedClass; // e.g. "Support", "Ticket", etc.
     final snakeClass = toSnakeFromName(className);
     final pascalClass = toPascal(className);
     final pluralPascal = pluralize(pascalClass);
     final pluralSnake = toSnakeFromName(pluralPascal);
+    final snakeFeature = toSnakeFromName(trimmedFeature);
 
     // Directories (standard clean arch + getx)
-    final baseDir = 'lib/features/$feature';
-    final domainDir = '$baseDir/domain';
-    final dataDir = '$baseDir/data';
-    final presentationDir = '$baseDir/presentation';
+    final baseDir = p.join('lib', 'features', trimmedFeature);
+    final domainDir = p.join(baseDir, 'domain');
+    final dataDir = p.join(baseDir, 'data');
+    final presentationDir = p.join(baseDir, 'presentation');
 
     // ──────────────────────────────────────────────
     // 1. Entities (Loop through all collected classes)
@@ -85,7 +131,7 @@ class GeneratorEngine {
         );
 
         final entityPath =
-            '$domainDir/entities/${currentSnakeName}_entity.dart';
+            p.join(domainDir, 'entities', '${currentSnakeName}_entity.dart');
         await writeFile(entityPath, entityContent);
         print('Generated Entity: $entityPath');
       }
@@ -103,13 +149,14 @@ class GeneratorEngine {
 
         final modelContent = generateModel(
           className: currentClassName,
-          feature: feature,
+          feature: trimmedFeature,
           projectName: projectName,
           data: currentData,
           fileBase: fileBaseMap,
         );
 
-        final modelPath = '$dataDir/models/${currentSnakeName}_model.dart';
+        final modelPath =
+            p.join(dataDir, 'models', '${currentSnakeName}_model.dart');
         await writeFile(modelPath, modelContent);
         print('Generated Model: $modelPath');
       }
@@ -122,8 +169,8 @@ class GeneratorEngine {
       final useCaseFiles = await generateUseCases(
         projectName: projectName,
         className: className,
-        feature: feature,
-        crudMethods: crudMethods,
+        feature: trimmedFeature,
+        crudMethods: normalizedCrud,
       );
 
       for (final entry in useCaseFiles.entries) {
@@ -138,9 +185,9 @@ class GeneratorEngine {
     if (options.generateRepository) {
       await upsertRepository(
         projectName: projectName,
-        feature: feature,
+        feature: trimmedFeature,
         className: className,
-        crudMethods: crudMethods,
+        crudMethods: normalizedCrud,
       );
       print('Updated/Created repository interface');
     }
@@ -151,9 +198,9 @@ class GeneratorEngine {
     if (options.generateRepository) {
       await generateRepositoryImpl(
         projectName: projectName,
-        feature: feature,
+        feature: trimmedFeature,
         className: className,
-        crudMethods: crudMethods,
+        crudMethods: normalizedCrud,
       );
       print('Updated/Created repository implementation');
     }
@@ -164,9 +211,9 @@ class GeneratorEngine {
     if (options.generateRemoteData) {
       await generateRemoteData(
         projectName: projectName,
-        feature: feature,
+        feature: trimmedFeature,
         className: className,
-        crudMethods: crudMethods,
+        crudMethods: normalizedCrud,
       );
       print('Updated/Created remote data source');
     }
@@ -176,18 +223,22 @@ class GeneratorEngine {
     // ──────────────────────────────────────────────
     if (options.generateController) {
       // For list screen controller (handles list, add, update, delete)
-      final listControllerPath =
-          '$presentationDir/controllers/${pluralSnake}_controller.dart';
+      final listControllerPath = p.join(
+        presentationDir,
+        'controllers',
+        '${pluralSnake}_controller.dart',
+      );
 
-      if (crudMethods.contains('list') ||
-          crudMethods.contains('add') ||
-          crudMethods.contains('delete') ||
+      if (normalizedCrud.contains('list') ||
+          normalizedCrud.contains('add') ||
+          normalizedCrud.contains('update') ||
+          normalizedCrud.contains('delete') ||
           File(listControllerPath).existsSync()) {
         final listController = await ControllerGenerator.generateList(
           className: className,
-          feature: feature,
+          feature: trimmedFeature,
           projectName: projectName,
-          crudMethods: crudMethods,
+          crudMethods: normalizedCrud,
           jsonSchema: jsonSchema,
           controllerPath: listControllerPath,
         );
@@ -197,17 +248,20 @@ class GeneratorEngine {
       }
 
       // For single item controller (get/update)
-      final singleControllerPath =
-          '$presentationDir/controllers/${snakeClass}_controller.dart';
+      final singleControllerPath = p.join(
+        presentationDir,
+        'controllers',
+        '${snakeClass}_controller.dart',
+      );
 
-      if (crudMethods.contains('get') ||
-          crudMethods.contains('update') ||
+      if (normalizedCrud.contains('get') ||
+          normalizedCrud.contains('update') ||
           File(singleControllerPath).existsSync()) {
         final singleController = await ControllerGenerator.generateSingle(
           className: className,
-          feature: feature,
+          feature: trimmedFeature,
           projectName: projectName,
-          crudMethods: crudMethods,
+          crudMethods: normalizedCrud,
           jsonSchema: jsonSchema,
           controllerPath: singleControllerPath,
         );
@@ -221,83 +275,87 @@ class GeneratorEngine {
     // 8. Pages & Widgets
     // ──────────────────────────────────────────────
     if (options.generatePage) {
-      if (crudMethods.contains('list')) {
+      if (normalizedCrud.contains('list')) {
         final listPage = generateListScreen(
           className: className,
-          feature: feature,
+          feature: trimmedFeature,
           projectName: projectName,
-          crudMethods: crudMethods,
+          crudMethods: normalizedCrud,
           jsonSchema: jsonSchema,
         );
         final listPagePath =
-            '$presentationDir/pages/${pluralSnake}_screen.dart';
+            p.join(presentationDir, 'pages', '${pluralSnake}_screen.dart');
         await writeFile(listPagePath, listPage);
         print('Generated: $listPagePath');
       }
 
-      if (crudMethods.contains('get')) {
+      if (normalizedCrud.contains('get')) {
         final singlePage = generateSingleScreen(
           className: className,
-          feature: feature,
+          feature: trimmedFeature,
           projectName: projectName,
-          crudMethods: crudMethods,
+          crudMethods: normalizedCrud,
           jsonSchema: jsonSchema,
         );
         final singlePagePath =
-            '$presentationDir/pages/${snakeClass}_screen.dart';
+            p.join(presentationDir, 'pages', '${snakeClass}_screen.dart');
         await writeFile(singlePagePath, singlePage);
         print('Generated: $singlePagePath');
       }
 
-      if (crudMethods.contains('add')) {
+      if (normalizedCrud.contains('add')) {
         final addPage = generateAddScreen(
           className: className,
-          feature: feature,
+          feature: trimmedFeature,
           projectName: projectName,
         );
         final addPagePath =
-            '$presentationDir/pages/add_${snakeClass}_screen.dart';
+            p.join(presentationDir, 'pages', 'add_${snakeClass}_screen.dart');
         await writeFile(addPagePath, addPage);
         print('Generated: $addPagePath');
       }
 
-      if (crudMethods.contains('update')) {
+      if (normalizedCrud.contains('update')) {
         final editPage = generateEditScreen(
           className: className,
-          feature: feature,
+          feature: trimmedFeature,
           projectName: projectName,
           jsonSchema: jsonSchema,
         );
         final editPagePath =
-            '$presentationDir/pages/edit_${snakeClass}_screen.dart';
+            p.join(presentationDir, 'pages', 'edit_${snakeClass}_screen.dart');
         await writeFile(editPagePath, editPage);
         print('Generated: $editPagePath');
+      }
+
+      // Delete Dialog (used by list screen)
+      if (normalizedCrud.contains('delete')) {
+        final dialog = generateDeleteDialog(
+          className: className,
+          feature: trimmedFeature,
+          projectName: projectName,
+        );
+        final dialogPath = p.join(
+          presentationDir,
+          'widgets',
+          'delete_${snakeClass}_dialog.dart',
+        );
+        await writeFile(dialogPath, dialog);
+        print('Generated: $dialogPath');
       }
     }
 
     if (options.generateForm) {
       final formContent = generateForm(
         className: className,
-        feature: feature,
+        feature: trimmedFeature,
         projectName: projectName,
         jsonSchema: jsonSchema,
       );
-      final formPath = '$presentationDir/widgets/${snakeClass}_form.dart';
+      final formPath =
+          p.join(presentationDir, 'widgets', '${snakeClass}_form.dart');
       await writeFile(formPath, formContent);
       print('Generated: $formPath');
-    }
-
-    // Delete Dialog (useful for list screens)
-    if (crudMethods.contains('delete')) {
-      final dialog = generateDeleteDialog(
-        className: className,
-        feature: feature,
-        projectName: projectName,
-      );
-      final dialogPath =
-          '$presentationDir/widgets/delete_${snakeClass}_dialog.dart';
-      await writeFile(dialogPath, dialog);
-      print('Generated: $dialogPath');
     }
 
     // ──────────────────────────────────────────────
@@ -305,52 +363,51 @@ class GeneratorEngine {
     // ──────────────────────────────────────────────
     if (options.generateRoute) {
       // Feature routes file
-      final routesPath = '$baseDir/routes/${feature}_routes.dart';
+      final routesPath =
+          p.join(baseDir, 'routes', '${snakeFeature}_routes.dart');
       final routesContent = generateFeatureRoutes(
         className: className,
-        feature: feature,
+        feature: trimmedFeature,
         projectName: projectName,
-        crudMethods: crudMethods,
+        crudMethods: normalizedCrud,
         routesFilePath: routesPath,
       );
       await writeFile(routesPath, routesContent);
       print('Generated/Updated: $routesPath');
 
       // Update core app_routes.dart
+      final appRoutesPath = p.join('lib', 'core', 'routes', 'app_routes.dart');
       final appRoutesContent = generateAppRoutes(
         className: className,
-        feature: feature,
+        feature: trimmedFeature,
         projectName: projectName,
-        crudMethods: crudMethods,
+        crudMethods: normalizedCrud,
       );
-      await writeFile(
-        'lib/core/routes/app_routes.dart',
-        appRoutesContent,
-      );
-      print('Updated: lib/core/routes/app_routes.dart');
+      await writeFile(appRoutesPath, appRoutesContent);
+      print('Updated: $appRoutesPath');
 
       // Update app_pages.dart
+      final appPagesPath = p.join('lib', 'core', 'routes', 'app_pages.dart');
       final appPagesContent = generateFeatureAppPages(
-        feature: feature,
+        feature: trimmedFeature,
         projectName: projectName,
         routesFilePath: routesPath,
       );
-
-      await writeFile('lib/core/routes/app_pages.dart', appPagesContent);
-
-      print('Updated: lib/core/routes/app_pages.dart');
+      await writeFile(appPagesPath, appPagesContent);
+      print('Updated: $appPagesPath');
     }
 
     // ──────────────────────────────────────────────
     // 10. Bindings
     // ──────────────────────────────────────────────
     if (options.generateBindings) {
-      final bindingPath = '$presentationDir/bindings/${feature}_binding.dart';
+      final bindingPath =
+          p.join(presentationDir, 'bindings', '${snakeFeature}_binding.dart');
       final bindingContent = await BindingGenerator.generate(
         projectName: projectName,
-        feature: feature,
+        feature: trimmedFeature,
         model: className,
-        newCrudMethods: crudMethods,
+        newCrudMethods: normalizedCrud,
         bindingFilePath: bindingPath,
       );
       await writeFile(bindingPath, bindingContent);
@@ -358,8 +415,8 @@ class GeneratorEngine {
     }
 
     print('\nGeneration completed!');
-    print('Feature: $feature');
+    print('Feature: $trimmedFeature');
     print('Class: $className');
-    print('CRUD methods: ${crudMethods.join(', ')}');
+    print('CRUD methods: ${normalizedCrud.join(', ')}');
   }
 }

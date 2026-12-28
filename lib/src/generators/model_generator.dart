@@ -1,6 +1,7 @@
-// tool/generators/model_generator.dart
 import '../helpers/naming_helpers.dart';
 
+/// Generates a data model class extending the entity for [className] with
+/// `fromJson`, `toJson`, and `fromJsonList` helpers.
 String generateModel({
   required String className,
   required String feature,
@@ -8,6 +9,7 @@ String generateModel({
   required Map<String, dynamic> data,
   required Map<String, String> fileBase,
 }) {
+  final pascalClass = toPascal(className);
   final baseThis = fileBase[className] ?? toSnakeFromName(className);
   final entityImport =
       'package:$projectName/features/$feature/domain/entities/${baseThis}_entity.dart';
@@ -24,46 +26,44 @@ String generateModel({
       final nestedModelImport =
           'package:$projectName/features/$feature/data/models/${base}_model.dart';
       imports.add("import '$nestedModelImport';");
-
-      // imports.add("import '${base}_model.dart';");
     }
   });
   for (final i in imports) {
     b.writeln(i);
   }
 
-  b.writeln('\nclass ${className}Model extends ${className}Entity {');
+  b.writeln('\nclass ${pascalClass}Model extends ${pascalClass}Entity {');
 
   if (data.isNotEmpty) {
-    b.writeln('  const ${className}Model({');
-    for (var k in data.keys) {
+    b.writeln('  const ${pascalClass}Model({');
+    for (final k in data.keys) {
       b.writeln('    super.${toCamel(k)},');
     }
     b.writeln('  });\n');
   } else {
-    b.writeln('  const ${className}Model();\n');
+    b.writeln('  const ${pascalClass}Model();\n');
   }
 
   b.writeln(
-    '  factory ${className}Model.fromJson(Map<String, dynamic> json) {',
+    '  factory ${pascalClass}Model.fromJson(Map<String, dynamic> json) {',
   );
   if (data.isNotEmpty) {
-    b.writeln('    return ${className}Model(');
+    b.writeln('    return ${pascalClass}Model(');
     data.forEach((key, value) {
       final camel = toCamel(key);
+      final escapedKey = escapeDartSingleQuoted(key);
       if (value is Map) {
         final nested = toPascal(key);
         b.writeln(
-          "      $camel: json['$key'] != null ? ${nested}Model.fromJson(json['$key']) : null,",
+          "      $camel: json['$escapedKey'] != null ? ${nested}Model.fromJson(json['$escapedKey']) : null,",
         );
       } else if (value is List && value.isNotEmpty) {
         if (value.first is Map) {
           final nested = toPascal(key);
           b.writeln(
-            "      $camel: (json['$key'] as List?)?.map((e) => ${nested}Model.fromJson(e)).toList(),",
+            "      $camel: (json['$escapedKey'] as List?)?.map((e) => ${nested}Model.fromJson(e)).toList(),",
           );
         } else {
-          // Primitive list
           final first = value.first;
           String type = 'dynamic';
           if (first is String) type = 'String';
@@ -72,16 +72,16 @@ String generateModel({
           if (first is bool) type = 'bool';
 
           b.writeln(
-            "      $camel: json['$key'] != null ? List<$type>.from(json['$key']) : null,",
+            "      $camel: json['$escapedKey'] != null ? List<$type>.from(json['$escapedKey']) : null,",
           );
         }
       } else {
-        b.writeln("      $camel: json['$key'],");
+        b.writeln("      $camel: json['$escapedKey'],");
       }
     });
     b.writeln('    );');
   } else {
-    b.writeln('    return ${className}Model();');
+    b.writeln('    return const ${pascalClass}Model();');
   }
   b.writeln('  }\n');
 
@@ -89,28 +89,29 @@ String generateModel({
   b.writeln('    return {');
   data.forEach((key, value) {
     final camel = toCamel(key);
+    final escapedKey = escapeDartSingleQuoted(key);
     if (value is Map) {
       final nested = toPascal(key);
-      b.writeln("      '$key': ($camel as ${nested}Model?)?.toJson(),");
+      b.writeln("      '$escapedKey': ($camel as ${nested}Model?)?.toJson(),");
     } else if (value is List && value.isNotEmpty) {
       if (value.first is Map) {
         final nested = toPascal(key);
         b.writeln(
-            "      '$key': $camel?.map((e) => (e as ${nested}Model).toJson()).toList(),");
+          "      '$escapedKey': $camel?.map((e) => (e as ${nested}Model).toJson()).toList(),",
+        );
       } else {
-        // Primitive list
-        b.writeln("      '$key': $camel,");
+        b.writeln("      '$escapedKey': $camel,");
       }
     } else {
-      b.writeln("      '$key': $camel,");
+      b.writeln("      '$escapedKey': $camel,");
     }
   });
   b.writeln('    };');
   b.writeln('  }\n');
 
-  b.writeln('  static List<${className}Model> fromJsonList(List list) {');
+  b.writeln('  static List<${pascalClass}Model> fromJsonList(List list) {');
   b.writeln(
-    '    return list.map((item) => ${className}Model.fromJson(item)).toList();',
+    '    return list.map((item) => ${pascalClass}Model.fromJson(item)).toList();',
   );
   b.writeln('  }');
 

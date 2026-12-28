@@ -1,6 +1,6 @@
-// tool/generators/page_generator.dart
 import '../helpers/naming_helpers.dart';
 
+/// Generates the list screen widget for [className] in [feature].
 String generateListScreen({
   required String className,
   required String feature,
@@ -9,6 +9,7 @@ String generateListScreen({
   required Map<String, dynamic> jsonSchema,
 }) {
   final pascalModel = toPascal(className);
+  final camelModel = toCamel(className);
   final snakeModel = toSnakeFromName(className);
   final pluralPascalModel = pluralize(pascalModel);
   final pluralSnakeModel = toSnakeFromName(pluralPascalModel);
@@ -18,18 +19,18 @@ String generateListScreen({
 
   final buffer = StringBuffer();
 
-  // Imports برای صفحه لیست
+  // Imports for list screen
   buffer.writeln("import 'package:flutter/material.dart';");
   buffer.writeln("import 'package:get/get.dart';");
   buffer.writeln("import 'package:$projectName/core/widgets/appbar.dart';");
   buffer.writeln(
     "import 'package:$projectName/features/$feature/presentation/controllers/${pluralSnakeModel}_controller.dart';",
   );
-  buffer.writeln(
-    "import 'package:$projectName/features/$feature/domain/entities/${snakeModel}_entity.dart';",
-  );
-  buffer.writeln("import 'package:$projectName/core/routes/app_pages.dart';");
-
+  if (crudMethods.contains('add') ||
+      crudMethods.contains('get') ||
+      crudMethods.contains('update')) {
+    buffer.writeln("import 'package:$projectName/core/routes/app_pages.dart';");
+  }
   if (crudMethods.contains('delete')) {
     buffer.writeln(
       "import 'package:$projectName/features/$feature/presentation/widgets/delete_${snakeModel}_dialog.dart';",
@@ -38,7 +39,7 @@ String generateListScreen({
 
   buffer.writeln();
 
-  // Class definition برای صفحه لیست
+  // Class definition for list screen
   buffer.writeln(
     'class ${pluralPascalModel}Screen extends GetView<${pluralPascalModel}Controller> {',
   );
@@ -49,19 +50,19 @@ String generateListScreen({
   buffer.writeln('  Widget build(BuildContext context) {');
   buffer.writeln('    return Scaffold(');
   buffer.writeln('      appBar: AppAppbar(');
-  buffer.writeln('        title: \'$pluralPascalModel\',');
+  buffer.writeln("        title: '$pluralPascalModel',");
 
   if (crudMethods.contains('add')) {
     buffer.writeln('        actions: [');
     buffer.writeln('          IconButton(');
     buffer.writeln('            icon: const Icon(Icons.add),');
     buffer.writeln(
-      '            onPressed: () => Get.toNamed(AppRoutes.${snakeModel}Add),',
+      '            onPressed: () => Get.toNamed(AppRoutes.${camelModel}Add),',
     );
     buffer.writeln('          ),');
     buffer.writeln('        ],');
   } else {
-    buffer.writeln('        actions: [],');
+    buffer.writeln('        actions: const [],');
   }
 
   buffer.writeln('      ),');
@@ -86,26 +87,29 @@ String generateListScreen({
   buffer.writeln('            itemCount: controller.$pluralSnakeModel.length,');
   buffer.writeln('            itemBuilder: (context, index) {');
   buffer.writeln(
-    '              final $snakeModel = controller.$pluralSnakeModel[index];',
+    '              final $camelModel = controller.$pluralSnakeModel[index];',
   );
   buffer.writeln('              return Card(');
   buffer.writeln('                elevation: 2,');
   buffer.writeln(
-      '                margin: const EdgeInsets.symmetric(vertical: 4),');
+    '                margin: const EdgeInsets.symmetric(vertical: 4),',
+  );
   buffer.writeln('                child: ListTile(');
   buffer.writeln(
-      '                  title: Text(\'#\${$snakeModel.$camelIdField}\'),');
-  buffer.writeln('                  subtitle: Text($snakeModel.toString()),');
+    "                  title: Text('#\${$camelModel.$camelIdField}'),",
+  );
+  buffer.writeln('                  subtitle: Text($camelModel.toString()),');
   buffer.writeln('                  trailing: Row(');
   buffer.writeln('                    mainAxisSize: MainAxisSize.min,');
   buffer.writeln('                    children: [');
 
   if (crudMethods.contains('get')) {
     buffer.writeln('                      IconButton(');
-    buffer
-        .writeln('                        icon: const Icon(Icons.visibility),');
     buffer.writeln(
-      '                        onPressed: () => Get.toNamed(AppRoutes.$snakeModel, parameters: {\'id\': $snakeModel.$camelIdField.toString()}),',
+      '                        icon: const Icon(Icons.visibility),',
+    );
+    buffer.writeln(
+      "                        onPressed: () => Get.toNamed(AppRoutes.$camelModel, parameters: {'id': $camelModel.$camelIdField.toString()}),",
     );
     buffer.writeln('                      ),');
   }
@@ -114,7 +118,7 @@ String generateListScreen({
     buffer.writeln('                      IconButton(');
     buffer.writeln('                        icon: const Icon(Icons.edit),');
     buffer.writeln(
-      '                        onPressed: () => Get.toNamed(AppRoutes.${snakeModel}Edit, parameters: {\'id\': $snakeModel.$camelIdField.toString()}),',
+      "                        onPressed: () => Get.toNamed(AppRoutes.${camelModel}Edit, parameters: {'id': $camelModel.$camelIdField.toString()}),",
     );
     buffer.writeln('                      ),');
   }
@@ -122,9 +126,10 @@ String generateListScreen({
   if (crudMethods.contains('delete')) {
     buffer.writeln('                      IconButton(');
     buffer.writeln(
-        '                        icon: const Icon(Icons.delete, color: Colors.red),');
+      '                        icon: const Icon(Icons.delete, color: Colors.red),',
+    );
     buffer.writeln(
-      '                        onPressed: () => showDelete${pascalModel}Dialog(context, $snakeModel.$camelIdField, $snakeModel.toString()),',
+      '                        onPressed: () => showDelete${pascalModel}Dialog(context, $camelModel.$camelIdField, $camelModel.toString()),',
     );
     buffer.writeln('                      ),');
   }
@@ -144,8 +149,7 @@ String generateListScreen({
   return buffer.toString();
 }
 
-// tool/generators/page_generator.dart (بخش تک‌آیتم - اصلاح شده)
-
+/// Generates the single-item detail screen widget for [className] in [feature].
 String generateSingleScreen({
   required String className,
   required String feature,
@@ -154,32 +158,26 @@ String generateSingleScreen({
   required Map<String, dynamic> jsonSchema,
 }) {
   final pascalModel = toPascal(className);
+  final camelModel = toCamel(className);
   final snakeModel = toSnakeFromName(className);
-  // final camelModel = toCamel(className);
 
   final buffer = StringBuffer();
 
-  // Imports برای صفحه تک‌آیتم
+  // Imports for single screen
   buffer.writeln("import 'package:flutter/material.dart';");
   buffer.writeln("import 'package:get/get.dart';");
   buffer.writeln("import 'package:$projectName/core/widgets/appbar.dart';");
   buffer.writeln(
     "import 'package:$projectName/features/$feature/presentation/controllers/${snakeModel}_controller.dart';",
   );
-  buffer.writeln(
-    "import 'package:$projectName/features/$feature/domain/entities/${snakeModel}_entity.dart';",
-  );
 
   if (crudMethods.contains('update')) {
     buffer.writeln("import 'package:$projectName/core/routes/app_pages.dart';");
-    buffer.writeln(
-      "import 'package:$projectName/features/$feature/presentation/widgets/${snakeModel}_form.dart';",
-    );
   }
 
   buffer.writeln();
 
-  // Class definition برای صفحه تک‌آیتم
+  // Class definition for single screen
   buffer.writeln(
     'class ${pascalModel}Screen extends GetView<${pascalModel}Controller> {',
   );
@@ -190,7 +188,7 @@ String generateSingleScreen({
   buffer.writeln('  Widget build(BuildContext context) {');
   buffer.writeln('    return Scaffold(');
   buffer.writeln('      appBar: AppAppbar(');
-  buffer.writeln('        title: \'$pascalModel Details\',');
+  buffer.writeln("        title: '$pascalModel Details',");
   buffer.writeln('        leading: IconButton(');
   buffer.writeln('          icon: const Icon(Icons.arrow_back),');
   buffer.writeln('          onPressed: () => Get.back(),');
@@ -201,9 +199,9 @@ String generateSingleScreen({
     buffer.writeln('          IconButton(');
     buffer.writeln('            icon: const Icon(Icons.edit),');
     buffer.writeln('            onPressed: () => Get.toNamed(');
-    buffer.writeln('              AppRoutes.${snakeModel}Edit,');
+    buffer.writeln('              AppRoutes.${camelModel}Edit,');
     buffer.writeln(
-      '              arguments: {\'$snakeModel\': Get.find<${pascalModel}Controller>().item},',
+      "              arguments: {'$snakeModel': Get.find<${pascalModel}Controller>().item},",
     );
     buffer.writeln('            ),');
     buffer.writeln('          ),');
@@ -227,10 +225,10 @@ String generateSingleScreen({
   buffer.writeln('            );');
   buffer.writeln('          }');
   buffer.writeln();
-  buffer.writeln('          final ${snakeModel}Data = controller.item;');
-  buffer.writeln('          if (${snakeModel}Data == null) {');
+  buffer.writeln('          final ${camelModel}Data = controller.item;');
+  buffer.writeln('          if (${camelModel}Data == null) {');
   buffer.writeln(
-    '            return const Center(child: Text(\'$pascalModel not found\'));',
+    "            return const Center(child: Text('$pascalModel not found'));",
   );
   buffer.writeln('          }');
   buffer.writeln();
@@ -240,13 +238,13 @@ String generateSingleScreen({
   buffer.writeln('              crossAxisAlignment: CrossAxisAlignment.start,');
   buffer.writeln('              children: [');
 
-  // نمایش فیلدها براساس JSON schema
   jsonSchema.forEach((key, value) {
     final camelKey = toCamel(key);
-    final title = toTitleCase(key);
+    final title = escapeDartSingleQuoted(toTitleCase(key));
 
     buffer.writeln(
-        '                _buildDetailRow(\'$title\', ${snakeModel}Data.$camelKey?.toString() ?? "N/A"),');
+      '                _buildDetailRow(\'$title\', ${camelModel}Data.$camelKey?.toString() ?? "N/A"),',
+    );
   });
 
   buffer.writeln('              ],');
@@ -264,9 +262,11 @@ String generateSingleScreen({
   buffer.writeln('        crossAxisAlignment: CrossAxisAlignment.start,');
   buffer.writeln('        children: [');
   buffer.writeln(
-      '          Text(\'\$label: \', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),');
+    "          Text('\$label: ', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),",
+  );
   buffer.writeln(
-      '          Expanded(child: Text(value, style: const TextStyle(fontSize: 16))),');
+    '          Expanded(child: Text(value, style: const TextStyle(fontSize: 16))),',
+  );
   buffer.writeln('        ],');
   buffer.writeln('      ),');
   buffer.writeln('    );');

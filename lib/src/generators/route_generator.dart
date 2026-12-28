@@ -1,7 +1,8 @@
-// lib/src/generators/route_generator.dart
 import 'dart:io';
+
 import '../helpers/naming_helpers.dart';
 
+/// Generates or incrementally updates the feature routes file for [feature].
 String generateFeatureRoutes({
   required String className,
   required String feature,
@@ -12,14 +13,15 @@ String generateFeatureRoutes({
   final pascalModel = toPascal(className);
   final snakeModel = toSnakeFromName(className);
   final pascalFeature = toPascal(feature);
+  final camelFeature = toCamel(feature);
 
-  // Read existing file content
   final existingContent = _readExistingRoutes(routesFilePath);
 
-  if (existingContent.isEmpty) {
+  if (existingContent.trim().isEmpty) {
     return _createNewRoutesFile(
       className,
       feature,
+      camelFeature,
       projectName,
       crudMethods,
       pascalModel,
@@ -28,7 +30,6 @@ String generateFeatureRoutes({
     );
   }
 
-  // Add only new imports and routes, keeping existing content intact
   return _addOnlyNewImportsAndRoutes(
     existingContent,
     className,
@@ -44,6 +45,7 @@ String generateFeatureRoutes({
 String _createNewRoutesFile(
   String className,
   String feature,
+  String camelFeature,
   String projectName,
   List<String> crudMethods,
   String pascalModel,
@@ -52,14 +54,14 @@ String _createNewRoutesFile(
 ) {
   final buffer = StringBuffer();
 
-  _writeBaseImports(buffer, projectName, feature, snakeModel);
-  _writeCrudImports(buffer, projectName, feature, snakeModel, crudMethods);
+  _writeBaseImports(buffer, projectName, feature);
+  _writeCrudImports(
+      buffer, projectName, feature, pascalModel, snakeModel, crudMethods);
   buffer.writeln("import 'package:get/get.dart';");
   buffer.writeln();
 
-  buffer.writeln('List<GetPage> ${feature}Routes = [');
+  buffer.writeln('List<GetPage> ${camelFeature}Routes = [');
 
-  // Add new routes
   _writeNewRoutes(buffer, className, pascalFeature, crudMethods);
 
   buffer.writeln('];');
@@ -77,40 +79,41 @@ String _addOnlyNewImportsAndRoutes(
   String snakeModel,
   String pascalFeature,
 ) {
-  // 1. Get file lines
   final lines = existingContent.split('\n');
   final resultLines = <String>[];
 
-  // 2. Collect existing imports
   final existingImports = <String>{};
   int lastImportIndex = -1;
 
   for (int i = 0; i < lines.length; i++) {
-    if (lines[i].trim().startsWith('import ')) {
-      existingImports.add(lines[i].trim());
+    final trimmed = lines[i].trim();
+    if (trimmed.startsWith('import ')) {
+      existingImports.add(trimmed);
       lastImportIndex = i;
     }
     resultLines.add(lines[i]);
   }
 
-  // 3. Add new imports if they don't exist
   final newImports = _getNewImports(
     existingImports,
     projectName,
     feature,
+    pascalModel,
     snakeModel,
     crudMethods,
   );
 
-  if (newImports.isNotEmpty && lastImportIndex >= 0) {
-    // Insert new imports after the last existing one
-    for (final newImport in newImports) {
-      resultLines.insert(lastImportIndex + 1, newImport);
-      lastImportIndex++;
+  if (newImports.isNotEmpty) {
+    if (lastImportIndex >= 0) {
+      for (final newImport in newImports) {
+        resultLines.insert(lastImportIndex + 1, newImport);
+        lastImportIndex++;
+      }
+    } else {
+      resultLines.insertAll(0, newImports);
     }
   }
 
-  // 4. Add new routes before the closing bracket
   final newRoutes = _getNewRoutes(
     existingContent,
     className,
@@ -119,7 +122,6 @@ String _addOnlyNewImportsAndRoutes(
   );
 
   if (newRoutes.isNotEmpty) {
-    // Find ]; and insert new routes before it
     for (int i = resultLines.length - 1; i >= 0; i--) {
       if (resultLines[i].trim() == '];') {
         for (final newRoute in newRoutes.reversed) {
@@ -137,11 +139,11 @@ void _writeBaseImports(
   StringBuffer buffer,
   String projectName,
   String feature,
-  String snakeModel,
 ) {
+  final snakeFeature = toSnakeFromName(feature);
   buffer.writeln("import 'package:$projectName/core/routes/app_pages.dart';");
   buffer.writeln(
-    "import 'package:$projectName/features/$feature/presentation/bindings/${feature}_binding.dart';",
+    "import 'package:$projectName/features/$feature/presentation/bindings/${snakeFeature}_binding.dart';",
   );
 }
 
@@ -149,12 +151,15 @@ void _writeCrudImports(
   StringBuffer buffer,
   String projectName,
   String feature,
+  String pascalModel,
   String snakeModel,
   List<String> crudMethods,
 ) {
+  final pluralSnake = toSnakeFromName(pluralize(pascalModel));
+
   if (crudMethods.contains('list')) {
     buffer.writeln(
-      "import 'package:$projectName/features/$feature/presentation/pages/${pluralize(snakeModel)}_screen.dart';",
+      "import 'package:$projectName/features/$feature/presentation/pages/${pluralSnake}_screen.dart';",
     );
   }
 
@@ -181,11 +186,12 @@ List<String> _getNewImports(
   Set<String> existingImports,
   String projectName,
   String feature,
+  String pascalModel,
   String snakeModel,
   List<String> crudMethods,
 ) {
   final newImports = <String>[];
-  final pluralSnake = pluralize(snakeModel);
+  final pluralSnake = toSnakeFromName(pluralize(pascalModel));
 
   final importsToCheck = [
     if (crudMethods.contains('list'))
@@ -198,11 +204,15 @@ List<String> _getNewImports(
       "import 'package:$projectName/features/$feature/presentation/pages/edit_${snakeModel}_screen.dart';",
   ];
 
-  for (final import in importsToCheck) {
-    // Better check: check the exact file name at the end of the import
-    final fileName = import.split('/').last;
-    if (!existingImports.any((existing) => existing.contains(fileName))) {
-      newImports.add(import);
+  for (final imp in importsToCheck) {
+    final fileName = imp.split('/').last;
+    // Match exact segment ending so `task_screen.dart` never collides with
+    // `add_task_screen.dart` or `edit_task_screen.dart`.
+    final alreadyImported = existingImports.any(
+      (existing) => existing == imp || existing.endsWith('/$fileName'),
+    );
+    if (!alreadyImported) {
+      newImports.add(imp);
     }
   }
 
@@ -216,24 +226,25 @@ List<String> _getNewRoutes(
   List<String> crudMethods,
 ) {
   final newRoutes = <String>[];
-  final String pascalModel = toPascal(className);
-  final String snakeModel = toSnakeFromName(className);
-  final String camelModel = toCamel(className);
+  final pascalModel = toPascal(className);
+  final pluralPascal = pluralize(pascalModel);
+  final pluralCamel = toCamel(pluralPascal);
+  final camelModel = toCamel(className);
+  final snakeModel = toSnakeFromName(className);
 
-  // Potential routes
   final potentialRoutes = <String, String>{
     if (crudMethods.contains('list'))
-      pluralize(className): '''
+      pluralCamel: '''
   GetPage(
-    name: AppRoutes.${pluralize(camelModel)},
-    page: () => const ${pluralize(pascalModel)}Screen(),
+    name: AppRoutes.$pluralCamel,
+    page: () => const ${pluralPascal}Screen(),
     binding: ${pascalFeature}Binding(),
   ),''',
     if (crudMethods.contains('get'))
-      className: '''
+      camelModel: '''
   GetPage(
     name: AppRoutes.$camelModel,
-    page: () => const ${(pascalModel)}Screen(),
+    page: () => const ${pascalModel}Screen(),
     binding: ${pascalFeature}Binding(),
   ),''',
     if (crudMethods.contains('add'))
@@ -252,17 +263,18 @@ List<String> _getNewRoutes(
   ),''',
   };
 
-  // Check if route name already exists in content
   for (final routeName in potentialRoutes.keys) {
     final routeContent = potentialRoutes[routeName]!;
-
     final nameMatch = RegExp(
       r'name:\s*(AppRoutes\.\w+)',
     ).firstMatch(routeContent);
     if (nameMatch != null) {
       final routeNamePattern = nameMatch.group(1)!;
-
-      if (!existingContent.contains(routeNamePattern)) {
+      // Use word boundary so `AppRoutes.taskAdd` does not suppress `AppRoutes.task`.
+      final exists = RegExp(
+        '${RegExp.escape(routeNamePattern)}\\b',
+      ).hasMatch(existingContent);
+      if (!exists) {
         newRoutes.add(routeContent);
       }
     }
@@ -277,14 +289,16 @@ void _writeNewRoutes(
   String pascalFeature,
   List<String> crudMethods,
 ) {
-  final String pascalModel = toPascal(className);
-  final String camelModel = toCamel(className);
+  final pascalModel = toPascal(className);
+  final pluralPascal = pluralize(pascalModel);
+  final pluralCamel = toCamel(pluralPascal);
+  final camelModel = toCamel(className);
 
   if (crudMethods.contains('list')) {
     buffer.writeln('''
   GetPage(
-    name: AppRoutes.${pluralize(camelModel)},
-    page: () => const ${pluralize(pascalModel)}Screen(),
+    name: AppRoutes.$pluralCamel,
+    page: () => const ${pluralPascal}Screen(),
     binding: ${pascalFeature}Binding(),
   ),''');
   }
@@ -293,10 +307,11 @@ void _writeNewRoutes(
     buffer.writeln('''
   GetPage(
     name: AppRoutes.$camelModel,
-    page: () => const ${(pascalModel)}Screen(),
+    page: () => const ${pascalModel}Screen(),
     binding: ${pascalFeature}Binding(),
   ),''');
   }
+
   if (crudMethods.contains('add')) {
     buffer.writeln('''
   GetPage(

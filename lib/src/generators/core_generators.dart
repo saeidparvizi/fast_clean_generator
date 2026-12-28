@@ -1,8 +1,10 @@
 // lib/src/generators/core_generators.dart
 
+/// Template provider for core Clean Architecture scaffolding files.
 class CoreGenerator {
   CoreGenerator._();
 
+  /// Returns the source code for `core/exceptions/failure.dart`.
   static String generateFailure() {
     return '''
 abstract class Failure {
@@ -23,6 +25,7 @@ class CacheFailure extends Failure {
 ''';
   }
 
+  /// Returns the source code for `core/exceptions/server_exception.dart`.
   static String generateServerException() {
     return '''
 class ServerException implements Exception {
@@ -32,6 +35,7 @@ class ServerException implements Exception {
 ''';
   }
 
+  /// Returns the source code for `core/use_case/base_use_case.dart`.
   static String generateUseCase() {
     return '''
 import 'package:dartz/dartz.dart';
@@ -45,10 +49,12 @@ class NoParams {}
 ''';
   }
 
+  /// Returns the source code for `core/utils/repository_executor.dart`.
   static String generateRepositoryExecutor() {
     return '''
 import 'package:dartz/dartz.dart';
-import '../exceptions/failure.dart'; import '../exceptions/server_exception.dart';
+import '../exceptions/failure.dart';
+import '../exceptions/server_exception.dart';
 
 class RepositoryExecutor {
   Future<Either<Failure, T>> execute<T>(Future<T> Function() call) async {
@@ -65,6 +71,7 @@ class RepositoryExecutor {
 ''';
   }
 
+  /// Returns the source code for `core/utils/utils.dart`.
   static String generateUtils() {
     return '''
 import 'package:get/get.dart';
@@ -84,6 +91,7 @@ class Utils {
 ''';
   }
 
+  /// Returns the GetConnect-based `core/data/network/api_provider.dart`.
   static String generateApiProvider() {
     return '''
 import 'package:get/get.dart';
@@ -127,6 +135,7 @@ class ApiProvider {
 ''';
   }
 
+  /// Returns the GetConnect-based `core/helpers/api_helper.dart`.
   static String generateApiHelper() {
     return '''
 import 'package:get/get.dart';
@@ -152,6 +161,7 @@ class ApiHelper {
 ''';
   }
 
+  /// Returns the Dio-based `core/data/network/api_provider.dart`.
   static String generateDioProvider() {
     return '''
 import 'package:dio/dio.dart';
@@ -199,6 +209,7 @@ class ApiProvider {
 ''';
   }
 
+  /// Returns the Dio-based `core/helpers/api_helper.dart`.
   static String generateDioHelper() {
     return '''
 import 'package:dio/dio.dart';
@@ -223,6 +234,7 @@ class ApiHelper {
 ''';
   }
 
+  /// Returns the source code for `core/widgets/input.dart`.
   static String generateAppInput() {
     return '''
 import 'package:flutter/material.dart';
@@ -260,6 +272,7 @@ class AppInput extends StatelessWidget {
 ''';
   }
 
+  /// Returns the source code for `core/widgets/appbar.dart`.
   static String generateAppAppbar() {
     return '''
 import 'package:flutter/material.dart';
@@ -294,6 +307,7 @@ class AppAppbar extends StatelessWidget implements PreferredSizeWidget {
 ''';
   }
 
+  /// Returns the initial `core/routes/app_routes.dart` file contents.
   static String generateInitialAppRoutes() {
     return '''
 part of 'app_pages.dart';
@@ -304,6 +318,7 @@ abstract class AppRoutes {
 ''';
   }
 
+  /// Returns the initial `core/routes/app_pages.dart` file contents.
   static String generateInitialAppPages() {
     return '''
 import 'package:get/get.dart';
@@ -323,6 +338,7 @@ class AppPages {
 ''';
   }
 
+  /// Returns the scaffolded `lib/main.dart` configured with `GetMaterialApp`.
   static String generateMainDart() {
     return '''
 import 'package:flutter/material.dart';
@@ -357,6 +373,7 @@ class MyApp extends StatelessWidget {
 ''';
   }
 
+  /// Returns the source code for `core/translations/app_translations.dart`.
   static String generateAppTranslations() {
     return '''
 import 'package:get/get.dart';
@@ -371,6 +388,7 @@ class AppTranslations extends Translations {
 ''';
   }
 
+  /// Returns the source code for `core/translations/en_us.dart`.
   static String generateEnUs() {
     return '''
 const Map<String, String> enUs = {
@@ -384,6 +402,7 @@ const Map<String, String> enUs = {
 ''';
   }
 
+  /// Returns the source code for `core/theme/app_colors.dart`.
   static String generateAppColors() {
     return '''
 import 'package:flutter/material.dart';
@@ -404,6 +423,7 @@ class AppColors {
 ''';
   }
 
+  /// Returns the source code for `core/theme/app_theme.dart`.
   static String generateAppTheme() {
     return '''
 import 'package:flutter/material.dart';

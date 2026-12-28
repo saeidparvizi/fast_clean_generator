@@ -1,11 +1,16 @@
-// lib/src/generators/bindings_generator.dart
-
 import 'dart:io';
+
+import '../helpers/file_helpers.dart';
 import '../helpers/naming_helpers.dart';
 
+/// Generates or incrementally updates GetX bindings for a feature.
 class BindingGenerator {
   BindingGenerator._();
 
+  /// Generates binding file contents for [model] and [newCrudMethods].
+  ///
+  /// When [bindingFilePath] already exists and is non-empty, new imports,
+  /// use cases, and controller bindings are merged into the existing content.
   static Future<String> generate({
     required String projectName,
     required String feature,
@@ -24,7 +29,12 @@ class BindingGenerator {
     }
 
     return _updateExistingBinding(
-        existingContent, projectName, feature, model, newCrudMethods);
+      existingContent,
+      projectName,
+      feature,
+      model,
+      newCrudMethods,
+    );
   }
 
   static String _generateNewBinding(
@@ -36,7 +46,12 @@ class BindingGenerator {
     final buffer = StringBuffer();
     _writeHeader(buffer, projectName, feature);
     _writeModelSpecificImports(
-        buffer, projectName, feature, model, crudMethods);
+      buffer,
+      projectName,
+      feature,
+      model,
+      crudMethods,
+    );
 
     final pascalFeature = toPascal(feature);
     buffer.writeln('\nclass ${pascalFeature}Binding extends Bindings {');
@@ -49,18 +64,24 @@ class BindingGenerator {
     buffer.writeln('    Get.lazyPut(');
     buffer.writeln('      () => ${pascalFeature}RepositoryImpl(');
     buffer.writeln(
-        '        remoteData: Get.find<${pascalFeature}RemoteDataImp>(),');
-    buffer.writeln('        executor: Get.find<RepositoryExecutor>(),),');
+      '        remoteData: Get.find<${pascalFeature}RemoteDataImp>(),',
+    );
+    buffer.writeln('        executor: Get.find<RepositoryExecutor>(),');
+    buffer.writeln('      ),');
     buffer.writeln('    );\n');
 
     buffer.writeln('    // Use Cases');
     buffer.writeln('    // Controllers');
-    buffer.writeln('  }'); // Close dependencies
-    buffer.writeln('}'); // Close class
+    buffer.writeln('  }');
+    buffer.writeln('}');
 
-    // Now update the complete shell with the model logic
     return _updateExistingBinding(
-        buffer.toString(), projectName, feature, model, crudMethods);
+      buffer.toString(),
+      projectName,
+      feature,
+      model,
+      crudMethods,
+    );
   }
 
   static String _updateExistingBinding(
@@ -76,15 +97,13 @@ class BindingGenerator {
     final newImports =
         _getModelImports(projectName, feature, model, crudMethods);
     for (final imp in newImports) {
-      if (!updatedContent.contains(imp)) {
-        updatedContent = '$imp\n$updatedContent';
-      }
+      updatedContent = ensureImportOnce(updatedContent, imp);
     }
 
     final pascalModel = toPascal(model);
     final pluralPascal = pluralize(pascalModel);
     final pascalFeature = toPascal(feature);
-    final pluralCamel = toCamel(pluralize(model));
+    final pluralCamel = toCamel(pluralize(pascalModel));
 
     // 2. Add Missing UseCases
     final useCaseMap = {
@@ -95,7 +114,7 @@ class BindingGenerator {
       'delete': 'Delete${pascalModel}UseCase',
     };
 
-    for (var entry in useCaseMap.entries) {
+    for (final entry in useCaseMap.entries) {
       if (crudMethods.contains(entry.key)) {
         if (!updatedContent.contains('() => ${entry.value}')) {
           final newUseCase =
@@ -112,22 +131,31 @@ class BindingGenerator {
       {'name': '${pascalModel}Controller', 'isList': false},
     ];
 
-    for (var ctrl in controllers) {
+    for (final ctrl in controllers) {
       final ctrlName = ctrl['name'] as String;
       final isList = ctrl['isList'] as bool;
 
       if (!updatedContent.contains('() => $ctrlName')) {
         if ((isList &&
                 crudMethods.any(
-                    (m) => ['list', 'add', 'update', 'delete'].contains(m))) ||
+                  (m) => ['list', 'add', 'update', 'delete'].contains(m),
+                )) ||
             (!isList &&
                 (crudMethods.contains('get') ||
                     crudMethods.contains('update')))) {
           final buffer = StringBuffer();
-          _writeControllerBlock(buffer, ctrlName, model, crudMethods,
-              isList: isList);
+          _writeControllerBlock(
+            buffer,
+            ctrlName,
+            model,
+            crudMethods,
+            isList: isList,
+          );
           updatedContent = _injectIntoSection(
-              updatedContent, buffer.toString(), '// Controllers');
+            updatedContent,
+            buffer.toString(),
+            '// Controllers',
+          );
         }
       } else {
         final params = isList
@@ -148,11 +176,12 @@ class BindingGenerator {
                     'update${pascalModel}UseCase: Get.find<Update${pascalModel}UseCase>(),',
               };
 
-        for (var entry in params.entries) {
+        for (final entry in params.entries) {
           if (crudMethods.contains(entry.key)) {
             final paramName = entry.value.split(':')[0].trim();
             final ctrlPattern = RegExp(
-                '($ctrlName\\s*\\([\\s\\S]*?)(\\s*\\)(\\s*,)?\\s*\\)\\s*;)');
+              '(${RegExp.escape(ctrlName)}\\s*\\([\\s\\S]*?)(\\s*\\)(\\s*,)?\\s*\\)\\s*;)',
+            );
             updatedContent =
                 updatedContent.replaceFirstMapped(ctrlPattern, (m) {
               final head = m.group(1)!;
@@ -169,7 +198,10 @@ class BindingGenerator {
   }
 
   static String _injectIntoSection(
-      String content, String code, String sectionTag) {
+    String content,
+    String code,
+    String sectionTag,
+  ) {
     if (content.contains(sectionTag)) {
       return content.replaceFirst(sectionTag, '$sectionTag\n$code');
     }
@@ -180,96 +212,123 @@ class BindingGenerator {
     return '${content.substring(0, depEndIndex)}$code\n${content.substring(depEndIndex)}';
   }
 
-  static void _writeControllerBlock(StringBuffer buffer, String ctrlName,
-      String model, List<String> crudMethods,
-      {required bool isList}) {
+  static void _writeControllerBlock(
+    StringBuffer buffer,
+    String ctrlName,
+    String model,
+    List<String> crudMethods, {
+    required bool isList,
+  }) {
     final pascalModel = toPascal(model);
     final pluralPascal = pluralize(pascalModel);
-    final pluralCamel = toCamel(pluralize(model));
+    final pluralCamel = toCamel(pluralPascal);
 
     buffer.writeln('    Get.lazyPut(() => $ctrlName(');
     if (isList) {
       if (crudMethods.contains('list')) {
         buffer.writeln(
-            '      ${pluralCamel}UseCase: Get.find<${pluralPascal}UseCase>(),');
+          '      ${pluralCamel}UseCase: Get.find<${pluralPascal}UseCase>(),',
+        );
       }
       if (crudMethods.contains('add')) {
         buffer.writeln(
-            '      add${pascalModel}UseCase: Get.find<Add${pascalModel}UseCase>(),');
+          '      add${pascalModel}UseCase: Get.find<Add${pascalModel}UseCase>(),',
+        );
       }
       if (crudMethods.contains('update')) {
         buffer.writeln(
-            '      update${pascalModel}UseCase: Get.find<Update${pascalModel}UseCase>(),');
+          '      update${pascalModel}UseCase: Get.find<Update${pascalModel}UseCase>(),',
+        );
       }
       if (crudMethods.contains('delete')) {
         buffer.writeln(
-            '      delete${pascalModel}UseCase: Get.find<Delete${pascalModel}UseCase>(),');
+          '      delete${pascalModel}UseCase: Get.find<Delete${pascalModel}UseCase>(),',
+        );
       }
     } else {
       if (crudMethods.contains('get')) {
         buffer.writeln(
-            '      get${pascalModel}UseCase: Get.find<Get${pascalModel}UseCase>(),');
+          '      get${pascalModel}UseCase: Get.find<Get${pascalModel}UseCase>(),',
+        );
       }
       if (crudMethods.contains('update')) {
         buffer.writeln(
-            '      update${pascalModel}UseCase: Get.find<Update${pascalModel}UseCase>(),');
+          '      update${pascalModel}UseCase: Get.find<Update${pascalModel}UseCase>(),',
+        );
       }
     }
     buffer.writeln('    ),);');
   }
 
   static void _writeHeader(
-      StringBuffer buffer, String projectName, String feature) {
+    StringBuffer buffer,
+    String projectName,
+    String feature,
+  ) {
     final snakeFeature = toSnakeFromName(feature);
     buffer.writeln("import 'package:get/get.dart';");
     buffer.writeln(
-        "import 'package:$projectName/core/utils/repository_executor.dart';");
+      "import 'package:$projectName/core/utils/repository_executor.dart';",
+    );
     buffer.writeln(
-        "import 'package:$projectName/features/$feature/data/data_sources/${snakeFeature}_remote_data.dart';");
+      "import 'package:$projectName/features/$feature/data/data_sources/${snakeFeature}_remote_data.dart';",
+    );
     buffer.writeln(
-        "import 'package:$projectName/features/$feature/data/repositories/${snakeFeature}_repository_impl.dart';");
-    buffer.writeln(
-        "import 'package:$projectName/features/$feature/domain/repositories/${snakeFeature}_repository.dart';");
+      "import 'package:$projectName/features/$feature/data/repositories/${snakeFeature}_repository_impl.dart';",
+    );
   }
 
-  static List<String> _getModelImports(String projectName, String feature,
-      String model, List<String> crudMethods) {
+  static List<String> _getModelImports(
+    String projectName,
+    String feature,
+    String model,
+    List<String> crudMethods,
+  ) {
     final snakeModel = toSnakeFromName(model);
-    final pluralSnake = toSnakeFromName(pluralize(model));
+    final pluralSnake = toSnakeFromName(pluralize(toPascal(model)));
     final imports = [
-      "import 'package:$projectName/features/$feature/presentation/controllers/${pluralSnake}_controller.dart';",
+      if (crudMethods.any(
+        (m) => ['list', 'add', 'update', 'delete'].contains(m),
+      ))
+        "import 'package:$projectName/features/$feature/presentation/controllers/${pluralSnake}_controller.dart';",
       if (crudMethods.contains('get') || crudMethods.contains('update'))
         "import 'package:$projectName/features/$feature/presentation/controllers/${snakeModel}_controller.dart';",
     ];
     if (crudMethods.contains('list')) {
       imports.add(
-          "import 'package:$projectName/features/$feature/domain/usecases/${pluralSnake}_usecase.dart';");
+        "import 'package:$projectName/features/$feature/domain/usecases/${pluralSnake}_usecase.dart';",
+      );
     }
     if (crudMethods.contains('get')) {
       imports.add(
-          "import 'package:$projectName/features/$feature/domain/usecases/get_${snakeModel}_usecase.dart';");
+        "import 'package:$projectName/features/$feature/domain/usecases/get_${snakeModel}_usecase.dart';",
+      );
     }
     if (crudMethods.contains('add')) {
       imports.add(
-          "import 'package:$projectName/features/$feature/domain/usecases/add_${snakeModel}_usecase.dart';");
+        "import 'package:$projectName/features/$feature/domain/usecases/add_${snakeModel}_usecase.dart';",
+      );
     }
     if (crudMethods.contains('update')) {
       imports.add(
-          "import 'package:$projectName/features/$feature/domain/usecases/update_${snakeModel}_usecase.dart';");
+        "import 'package:$projectName/features/$feature/domain/usecases/update_${snakeModel}_usecase.dart';",
+      );
     }
     if (crudMethods.contains('delete')) {
       imports.add(
-          "import 'package:$projectName/features/$feature/domain/usecases/delete_${snakeModel}_usecase.dart';");
+        "import 'package:$projectName/features/$feature/domain/usecases/delete_${snakeModel}_usecase.dart';",
+      );
     }
     return imports;
   }
 
   static void _writeModelSpecificImports(
-      StringBuffer buffer,
-      String projectName,
-      String feature,
-      String model,
-      List<String> crudMethods) {
+    StringBuffer buffer,
+    String projectName,
+    String feature,
+    String model,
+    List<String> crudMethods,
+  ) {
     final imports = _getModelImports(projectName, feature, model, crudMethods);
     for (final imp in imports) {
       buffer.writeln(imp);

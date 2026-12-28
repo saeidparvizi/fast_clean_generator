@@ -1,6 +1,8 @@
 // tool/generators/delete_dialog_generator.dart
 import '../helpers/naming_helpers.dart';
 
+/// Generates a confirmation dialog widget and helper function for deleting
+/// a [className] record.
 String generateDeleteDialog({
   required String className,
   required String feature,

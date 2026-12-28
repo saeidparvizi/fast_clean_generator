@@ -1,12 +1,15 @@
-// tool/generators/repository_generator.dart
 import 'dart:developer';
 import 'dart:io';
+
+import 'package:path/path.dart' as p;
 
 import '../helpers/file_helpers.dart';
 import '../helpers/naming_helpers.dart';
 
+/// Whether debug logging is enabled for repository interface generation.
 const bool kDebugMode = true;
 
+/// Returns an empty abstract repository declaration for [feature].
 String generateRepositoryShell(String projectName, String feature) {
   final pascalFeature = toPascal(feature);
   return '''
@@ -18,31 +21,30 @@ abstract class ${pascalFeature}Repository {
 ''';
 }
 
+/// Creates or incrementally updates the repository interface for [feature].
 Future<void> upsertRepository({
   required String projectName,
   required String feature,
   required String className,
   List<String> crudMethods = const ['get', 'list', 'add', 'update', 'delete'],
 }) async {
-  final repoPath =
-      'lib/features/$feature/domain/repositories/${toSnakeFromName(feature)}_repository.dart';
+  final snakeFeature = toSnakeFromName(feature);
+  final repoPath = p.join(
+    'lib',
+    'features',
+    feature,
+    'domain',
+    'repositories',
+    '${snakeFeature}_repository.dart',
+  );
   final file = File(repoPath);
-
-  // if (!await file.exists()) {
-  //   final shell = generateRepositoryShell(feature);
-  //   await file.create(recursive: true);
-  //   await file.writeAsString(shell);
-  //   if (kDebugMode) {
-  //     log('🆕 Repository shell created: $repoPath');
-  //   }
-  // }
 
   if (!file.existsSync()) {
     final shell = generateRepositoryShell(projectName, feature);
-    file.createSync(recursive: true);
-    file.writeAsStringSync(shell);
+    await file.create(recursive: true);
+    await file.writeAsString(shell);
     if (kDebugMode) {
-      log('🆕 Repository shell created: $repoPath');
+      log('Repository shell created: $repoPath');
     }
   }
 
@@ -56,11 +58,14 @@ Future<void> upsertRepository({
 
   final entityImport =
       "import 'package:$projectName/features/$feature/domain/entities/${toSnakeFromName(className)}_entity.dart';";
-  src = ensureImportOnce(src, entityImport);
+  final needsEntityImport = crudMethods.any((m) => m.toLowerCase() != 'delete');
+  if (needsEntityImport) {
+    src = ensureImportOnce(src, entityImport);
+  }
 
   final pascalClass = toPascal(className);
   final pluralPascal = pluralize(pascalClass);
-  // final pluralSnake = toSnakeFromName(pluralPascal);
+  final pascalFeatureClass = toPascal(feature);
 
   for (final method in crudMethods) {
     String methodName;
@@ -90,10 +95,11 @@ Future<void> upsertRepository({
         continue;
     }
 
-    final methodExists = RegExp(r'\b' + methodName + r'\s*\(').hasMatch(src);
+    final methodExists =
+        RegExp('\\b${RegExp.escape(methodName)}\\s*\\(').hasMatch(src);
     if (methodExists) {
       if (kDebugMode) {
-        log('ℹ️ Method $methodName already exists');
+        log('Method $methodName already exists');
       }
       continue;
     }
@@ -102,11 +108,8 @@ Future<void> upsertRepository({
   $returnType $methodName(Map<String, dynamic> data);
 ''';
 
-    final pascalFeatureClass = toPascal(feature);
     final classBlock = RegExp(
-      r'abstract\s+class\s+' +
-          pascalFeatureClass +
-          r'Repository\s*\{([\s\S]*?)\}',
+      'abstract\\s+class\\s+${RegExp.escape(pascalFeatureClass)}Repository\\s*\\{([\\s\\S]*?)\\}',
       multiLine: true,
     );
     final match = classBlock.firstMatch(src);
@@ -116,11 +119,11 @@ Future<void> upsertRepository({
     } else {
       src = '${src.trimRight()}\n\n$methodSig';
       if (kDebugMode) {
-        log('⚠️ Repository class not found; method appended at EOF');
+        log('Repository class not found; method appended at EOF');
       }
     }
     if (kDebugMode) {
-      log('✅ Method $methodName appended to $repoPath');
+      log('Method $methodName appended to $repoPath');
     }
   }
 
