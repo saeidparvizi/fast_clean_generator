@@ -310,5 +310,155 @@ void main() {
         reason: 'Expected 9 JSON-RPC response frames (1..8 + parse error).',
       );
     });
+
+    test('supports BLoC and Riverpod stacks over real stdio subprocess',
+        () async {
+      final repoRoot = Directory.current.path;
+      final process = await Process.start(
+        'dart',
+        ['run', p.join('bin', 'fast_clean_generator.dart'), 'mcp'],
+        workingDirectory: repoRoot,
+      );
+
+      final pendingResponse = <Completer<Map<String, dynamic>>>[];
+      final stdoutDone = Completer<void>();
+      final stderrDone = Completer<void>();
+      final stderrLines = <String>[];
+
+      final stdoutSub = process.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen(
+        (line) {
+          final decoded = jsonDecode(line) as Map<String, dynamic>;
+          if (pendingResponse.isNotEmpty) {
+            pendingResponse.removeAt(0).complete(decoded);
+          }
+        },
+        onDone: stdoutDone.complete,
+      );
+      final stderrSub = process.stderr
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen(stderrLines.add, onDone: stderrDone.complete);
+
+      Future<Map<String, dynamic>> sendRequest(
+          Map<String, dynamic> frame) async {
+        final completer = Completer<Map<String, dynamic>>();
+        pendingResponse.add(completer);
+        process.stdin.writeln(jsonEncode(frame));
+        await process.stdin.flush();
+        return completer.future.timeout(const Duration(seconds: 15));
+      }
+
+      Map<String, dynamic> toolPayload(Map<String, dynamic> resp) {
+        final result = resp['result'] as Map<String, dynamic>;
+        expect(result['isError'], isFalse, reason: '$resp');
+        final first = (result['content'] as List).first as Map<String, dynamic>;
+        return jsonDecode(first['text'] as String) as Map<String, dynamic>;
+      }
+
+      await sendRequest({
+        'jsonrpc': '2.0',
+        'id': 1,
+        'method': 'initialize',
+        'params': {'protocolVersion': '2025-03-26'},
+      });
+
+      final initBloc = toolPayload(
+        await sendRequest({
+          'jsonrpc': '2.0',
+          'id': 2,
+          'method': 'tools/call',
+          'params': {
+            'name': 'fcg_init_project',
+            'arguments': {
+              'projectPath': tempDir.path,
+              'state': 'bloc',
+              'httpClient': 'dio',
+            },
+          },
+        }),
+      );
+      expect(initBloc['stateManagement'], equals('bloc'));
+      expect(initBloc['router'], equals('go_router'));
+
+      final inspect = toolPayload(
+        await sendRequest({
+          'jsonrpc': '2.0',
+          'id': 3,
+          'method': 'tools/call',
+          'params': {
+            'name': 'fcg_inspect_project',
+            'arguments': {'projectPath': tempDir.path},
+          },
+        }),
+      );
+      expect(inspect['hasFcgConfig'], isTrue);
+      expect(inspect['configSource'], equals('fcg.yaml'));
+      expect(inspect['stateManagement'], equals('bloc'));
+
+      final aiBloc = toolPayload(
+        await sendRequest({
+          'jsonrpc': '2.0',
+          'id': 4,
+          'method': 'tools/call',
+          'params': {
+            'name': 'fcg_setup_ai_skills',
+            'arguments': {
+              'projectPath': tempDir.path,
+              'targets': ['skill']
+            },
+          },
+        }),
+      );
+      expect(aiBloc['stateManagement'], equals('bloc'));
+      expect(
+        File(
+          p.join(
+            tempDir.path,
+            '.agents',
+            'skills',
+            'fast-clean-architecture',
+            'SKILL.md',
+          ),
+        ).readAsStringSync(),
+        contains('BLoC (bloc)'),
+      );
+
+      final genRiverpod = toolPayload(
+        await sendRequest({
+          'jsonrpc': '2.0',
+          'id': 5,
+          'method': 'tools/call',
+          'params': {
+            'name': 'fcg_generate_feature',
+            'arguments': {
+              'projectPath': tempDir.path,
+              'featureName': 'river_items',
+              'className': 'RiverItem',
+              'jsonSchema': {'id': 1, 'label': 'Stream'},
+              'state': 'riverpod',
+            },
+          },
+        }),
+      );
+      expect(genRiverpod['stateManagement'], equals('riverpod'));
+      expect(
+        genRiverpod['created'],
+        contains(
+          'lib/features/river_items/presentation/notifiers/river_item_notifier.dart',
+        ),
+      );
+
+      await process.stdin.close();
+      final exitCode = await process.exitCode;
+      await stdoutDone.future;
+      await stderrDone.future;
+      await stdoutSub.cancel();
+      await stderrSub.cancel();
+
+      expect(exitCode, equals(0), reason: 'stderr:\n${stderrLines.join('\n')}');
+    });
   });
 }

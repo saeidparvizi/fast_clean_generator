@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
+import '../blueprint/stack_config.dart';
 import '../exceptions/generator_exception.dart';
 import '../generators/ai_templates.dart';
 import '../helpers/cli_io.dart';
@@ -89,6 +90,7 @@ List<String> normalizeAiTargets(Iterable<String> rawTargets) {
 Future<GenerationResult> installAiSkills({
   required String workingDirectory,
   required List<String> targets,
+  StateType? state,
   bool dryRun = false,
   bool force = false,
   void Function(String line)? log,
@@ -100,7 +102,11 @@ Future<GenerationResult> installAiSkills({
   final updatedFiles = <String>[];
   final skippedFiles = <String>[];
   final warnings = <String>[];
-  final guardedBlock = buildGuardedInstructionsBlock();
+  final stack = StackConfig.resolve(
+    workingDirectory: workingDirectory,
+    stateOverride: state,
+  );
+  final guardedBlock = buildGuardedInstructionsBlock(stack: stack);
 
   void checkPath(String relPath) {
     if (validatePath != null) {
@@ -231,10 +237,10 @@ Future<GenerationResult> installAiSkills({
     final relPath = aiTargetRelativePath(target);
     switch (target) {
       case 'skill':
-        await applyStandalone(relPath, buildAgentSkillTemplate());
+        await applyStandalone(relPath, buildAgentSkillTemplate(stack: stack));
         break;
       case 'cursor':
-        await applyStandalone(relPath, buildCursorRuleTemplate());
+        await applyStandalone(relPath, buildCursorRuleTemplate(stack: stack));
         break;
       case 'agents':
       case 'copilot':
@@ -280,6 +286,12 @@ class AiInitCommand extends Command<void> {
           'Comma-separated targets to install: all, skill, cursor, copilot, agents.',
       defaultsTo: 'all',
     );
+    argParser.addOption(
+      'state',
+      help:
+          'Override stack guidance (defaults to fcg.yaml, pubspec.yaml inference, or getx).',
+      allowed: ['getx', 'bloc', 'riverpod'],
+    );
     argParser.addFlag(
       'dry-run',
       help: 'Preview files that would be created or updated without writing.',
@@ -308,9 +320,11 @@ class AiInitCommand extends Command<void> {
 
     try {
       final rawTarget = argResults?['target'] as String? ?? 'all';
+      final rawState = argResults?['state'] as String?;
       final result = await installAiSkills(
         workingDirectory: rootDir,
         targets: rawTarget.split(','),
+        state: rawState != null ? StateType.parse(rawState) : null,
         dryRun: dryRun,
         force: force,
         log: isJsonOutput ? null : _io.writeln,
