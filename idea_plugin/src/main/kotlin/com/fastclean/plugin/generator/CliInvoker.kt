@@ -23,6 +23,124 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
+ * State management stack choices presented in IDE dialogs.
+ */
+enum class StackSelection(
+    val displayLabel: String,
+    val stateArg: String?,
+    val blocStyleArg: String?
+) {
+    AUTO("Auto (from project)", null, null),
+    GETX("GetX", "getx", null),
+    BLOC("BLoC", "bloc", "bloc"),
+    CUBIT("Cubit", "bloc", "cubit"),
+    RIVERPOD("Riverpod", "riverpod", null);
+
+    override fun toString(): String = displayLabel
+}
+
+/**
+ * Lightweight Kotlin project stack detector matching CLI `StackConfig` resolution:
+ * reads flat `fcg.yaml` first, then checks `dependencies:` in `pubspec.yaml`.
+ */
+object ProjectStackDetector {
+    private val DEP_KEY_REGEX = Regex("""^([a-zA-Z0-9_]+)\s*:""")
+
+    fun detect(projectDir: File?): StackSelection {
+        if (projectDir == null || !projectDir.isDirectory) return StackSelection.AUTO
+
+        val fcgFile = File(projectDir, "fcg.yaml")
+        if (fcgFile.isFile) {
+            val map = parseFlatYaml(fcgFile.readText(StandardCharsets.UTF_8))
+            val state = map["state"]?.lowercase()
+            val blocStyle = map["bloc_style"]?.lowercase()
+            return when (state) {
+                "bloc" -> if (blocStyle == "cubit") StackSelection.CUBIT else StackSelection.BLOC
+                "riverpod" -> StackSelection.RIVERPOD
+                "getx" -> StackSelection.GETX
+                else -> StackSelection.AUTO
+            }
+        }
+
+        val pubspecFile = File(projectDir, "pubspec.yaml")
+        if (pubspecFile.isFile) {
+            val deps = parseDependencies(pubspecFile.readText(StandardCharsets.UTF_8))
+            return when {
+                "flutter_bloc" in deps -> StackSelection.BLOC
+                "flutter_riverpod" in deps -> StackSelection.RIVERPOD
+                "get" in deps -> StackSelection.GETX
+                else -> StackSelection.AUTO
+            }
+        }
+
+        return StackSelection.AUTO
+    }
+
+    internal fun parseFlatYaml(raw: String): Map<String, String> {
+        val result = LinkedHashMap<String, String>()
+        for (line in raw.split(Regex("""\r?\n"""))) {
+            val stripped = stripComment(line).trim()
+            if (stripped.isEmpty()) continue
+            if (line.startsWith(" ") || line.startsWith("\t")) continue
+            val colon = stripped.indexOf(':')
+            if (colon <= 0) continue
+            val key = stripped.substring(0, colon).trim()
+            var value = stripped.substring(colon + 1).trim()
+            if (value.length >= 2 &&
+                ((value.startsWith("\"") && value.endsWith("\"")) ||
+                    (value.startsWith("'") && value.endsWith("'")))
+            ) {
+                value = value.substring(1, value.length - 1)
+            }
+            if (key.isNotEmpty() && value.isNotEmpty()) {
+                result[key] = value
+            }
+        }
+        return result
+    }
+
+    private fun stripComment(line: String): String {
+        var quote: Char? = null
+        for (i in line.indices) {
+            val ch = line[i]
+            if (quote != null) {
+                if (ch == quote) quote = null
+                continue
+            }
+            if (ch == '"' || ch == '\'') {
+                quote = ch
+            } else if (ch == '#') {
+                return line.substring(0, i)
+            }
+        }
+        return line
+    }
+
+    internal fun parseDependencies(pubspecContent: String): Set<String> {
+        val deps = LinkedHashSet<String>()
+        var inDependencies = false
+        for (raw in pubspecContent.split(Regex("""\r?\n"""))) {
+            val trimmed = raw.trim()
+            val isTopLevel = raw.isNotEmpty() &&
+                !raw.startsWith(" ") &&
+                !raw.startsWith("\t") &&
+                !trimmed.startsWith("#")
+            if (isTopLevel) {
+                inDependencies = Regex("""^dependencies:\s*(?:#.*)?$""").matches(raw)
+                continue
+            }
+            if (inDependencies && trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
+                val indented = raw.startsWith("  ") || raw.startsWith("\t")
+                val nested = raw.startsWith("    ") || raw.startsWith("\t\t")
+                if (!indented || nested) continue
+                DEP_KEY_REGEX.find(trimmed)?.groupValues?.get(1)?.let { deps.add(it) }
+            }
+        }
+        return deps
+    }
+}
+
+/**
  * Resolved CLI executable candidate and any fixed leading arguments
  * (for example, `pub global run fast_clean_generator` when using `dart`).
  */
@@ -355,6 +473,7 @@ class CliInvoker @JvmOverloads constructor(
 
         const val NOTIFICATION_GROUP_ID = "Fast Clean Generator"
         const val MIN_AI_NATIVE_VERSION = "1.4.0"
+        const val MIN_MULTI_STACK_VERSION = "2.0.0"
         const val UPDATE_CLI_COMMAND = "dart pub global activate fast_clean_generator"
         const val MAX_AUTO_OPEN_FILES = 5
 
@@ -472,6 +591,15 @@ class CliInvoker @JvmOverloads constructor(
         internal fun supportsAiNativeCli(version: String?): Boolean {
             if (version.isNullOrBlank()) return false
             return compareSemver(version, MIN_AI_NATIVE_VERSION) >= 0
+        }
+
+        /**
+         * Returns `true` when [version] supports multi-stack v2.0.0 options
+         * (`--state`, `--bloc-style`, and `fcg.yaml`).
+         */
+        internal fun supportsMultiStackCli(version: String?): Boolean {
+            if (version.isNullOrBlank()) return false
+            return compareSemver(version, MIN_MULTI_STACK_VERSION) >= 0
         }
 
         internal fun isInlineJson(jsonSchema: String): Boolean {
@@ -617,6 +745,8 @@ class CliInvoker @JvmOverloads constructor(
             jsonSchema: String,
             crudMethods: List<String>,
             components: String = "all",
+            state: String? = null,
+            blocStyle: String? = null,
             dryRun: Boolean = false,
             jsonOutput: Boolean = true,
             windows: Boolean = System.getProperty("os.name").orEmpty().lowercase().contains("win")
@@ -628,6 +758,12 @@ class CliInvoker @JvmOverloads constructor(
                 "--feature=${featureName.ifBlank { "<feature>" }}",
                 "--class=${rootClassName.ifBlank { "<ClassName>" }}"
             )
+            if (!state.isNullOrBlank()) {
+                parts.add("--state=${state.trim()}")
+            }
+            if (!blocStyle.isNullOrBlank()) {
+                parts.add("--bloc-style=${blocStyle.trim()}")
+            }
             if (crudMethods.isNotEmpty()) {
                 parts.add("--crud=${crudMethods.joinToString(",")}")
             }
@@ -820,6 +956,8 @@ class CliInvoker @JvmOverloads constructor(
         jsonFilePath: String?,
         crudMethods: List<String>,
         components: String = "all",
+        state: String? = null,
+        blocStyle: String? = null,
         candidate: CliCandidate? = null,
         dryRun: Boolean = false,
         force: Boolean = false,
@@ -833,6 +971,12 @@ class CliInvoker @JvmOverloads constructor(
         args.add("--headless")
         args.add("--feature=$featureName")
         args.add("--class=$rootClassName")
+        if (!state.isNullOrBlank()) {
+            args.add("--state=${state.trim()}")
+        }
+        if (!blocStyle.isNullOrBlank()) {
+            args.add("--bloc-style=${blocStyle.trim()}")
+        }
         if (crudMethods.isNotEmpty()) {
             args.add("--crud=${crudMethods.joinToString(",")}")
         }
@@ -857,6 +1001,34 @@ class CliInvoker @JvmOverloads constructor(
         if (jsonOutput) {
             args.add("--json-output")
         }
+
+        return GeneralCommandLine()
+            .withWorkDirectory(File(projectPath))
+            .withCharset(StandardCharsets.UTF_8)
+            .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE)
+            .withExePath(target.executablePath)
+            .withParameters(args)
+    }
+
+    /**
+     * Builds an explicit, shell-free [GeneralCommandLine] for `init`.
+     */
+    fun buildInitCommandLine(
+        projectPath: String,
+        state: String = "getx",
+        blocStyle: String? = null,
+        httpClient: String = "get",
+        candidate: CliCandidate? = null
+    ): GeneralCommandLine {
+        val target = candidate ?: resolveCliCandidates().firstOrNull() ?: fallbackCandidate()
+        val args = mutableListOf<String>()
+        args.addAll(target.prefixArgs)
+        args.add("init")
+        args.add("--state=${state.trim()}")
+        if (state.trim() == "bloc" && !blocStyle.isNullOrBlank()) {
+            args.add("--bloc-style=${blocStyle.trim()}")
+        }
+        args.add("--http=${httpClient.trim()}")
 
         return GeneralCommandLine()
             .withWorkDirectory(File(projectPath))
@@ -1029,6 +1201,8 @@ class CliInvoker @JvmOverloads constructor(
         jsonSchema: String,
         crudMethods: List<String>,
         components: String = "all",
+        state: String? = null,
+        blocStyle: String? = null,
         dryRun: Boolean = false,
         force: Boolean = false,
         candidates: List<CliCandidate> = resolveCliCandidates()
@@ -1040,8 +1214,15 @@ class CliInvoker @JvmOverloads constructor(
         val detected = detectCli(projectPath = projectPath, candidates = candidates)
         val effectiveCandidates = if (detected != null) listOf(detected.candidate) else candidates
         val aiNativeSupported = supportsAiNativeCli(detected?.version)
+        val multiStackSupported = supportsMultiStackCli(detected?.version)
 
         if (dryRun && !aiNativeSupported) {
+            return CliOperationOutcome(
+                detectedVersion = detected?.version,
+                requiresUpgrade = true
+            )
+        }
+        if ((!state.isNullOrBlank() || !blocStyle.isNullOrBlank()) && !multiStackSupported) {
             return CliOperationOutcome(
                 detectedVersion = detected?.version,
                 requiresUpgrade = true
@@ -1059,6 +1240,8 @@ class CliInvoker @JvmOverloads constructor(
                         jsonFilePath = jsonFilePath,
                         crudMethods = crudMethods,
                         components = components,
+                        state = if (multiStackSupported) state else null,
+                        blocStyle = if (multiStackSupported) blocStyle else null,
                         candidate = candidate,
                         dryRun = dryRun,
                         force = force,
@@ -1074,6 +1257,50 @@ class CliInvoker @JvmOverloads constructor(
         return CliOperationOutcome(
             execution = execution,
             jsonResponse = parsed,
+            detectedVersion = detected?.version
+        )
+    }
+
+    /**
+     * Runs `fcg init` synchronously (call off the EDT) with version gating for
+     * multi-stack v2.0.0 options (`--state`, `--bloc-style`).
+     */
+    internal fun executeInit(
+        projectPath: String,
+        state: String = "getx",
+        blocStyle: String? = null,
+        httpClient: String = "get",
+        candidates: List<CliCandidate> = resolveCliCandidates()
+    ): CliOperationOutcome {
+        if (candidates.isEmpty()) {
+            return CliOperationOutcome(cliNotFound = true)
+        }
+
+        val detected = detectCli(projectPath = projectPath, candidates = candidates)
+        val multiStackSupported = supportsMultiStackCli(detected?.version)
+        if ((state != "getx" || !blocStyle.isNullOrBlank()) && !multiStackSupported) {
+            return CliOperationOutcome(
+                detectedVersion = detected?.version,
+                requiresUpgrade = true
+            )
+        }
+
+        val effectiveCandidates = if (detected != null) listOf(detected.candidate) else candidates
+        val pair = executeWithFallback(
+            candidates = effectiveCandidates,
+            commandBuilder = { candidate ->
+                buildInitCommandLine(
+                    projectPath = projectPath,
+                    state = state,
+                    blocStyle = blocStyle,
+                    httpClient = httpClient,
+                    candidate = candidate
+                )
+            }
+        ) ?: return CliOperationOutcome(cliNotFound = true)
+
+        return CliOperationOutcome(
+            execution = pair.second,
             detectedVersion = detected?.version
         )
     }
@@ -1129,6 +1356,8 @@ class CliInvoker @JvmOverloads constructor(
         jsonSchema: String,
         crudMethods: List<String>,
         components: String = "all",
+        state: String? = null,
+        blocStyle: String? = null,
         force: Boolean = false
     ) {
         val projectPath = project.guessProjectDir()?.path ?: return
@@ -1142,6 +1371,8 @@ class CliInvoker @JvmOverloads constructor(
                     jsonSchema = jsonSchema,
                     crudMethods = crudMethods,
                     components = components,
+                    state = state,
+                    blocStyle = blocStyle,
                     dryRun = false,
                     force = force
                 )
@@ -1149,7 +1380,42 @@ class CliInvoker @JvmOverloads constructor(
                     handleOperationOutcome(
                         projectPath = projectPath,
                         successHeader = "Feature '$featureName' generated successfully!",
-                        featureLabel = "Structured generation output (--json-output)",
+                        featureLabel = if (!state.isNullOrBlank()) "Multi-stack generation (--state)" else "Structured generation output (--json-output)",
+                        outcome = outcome
+                    )
+                }
+            } catch (e: Exception) {
+                application.invokeLater {
+                    if (project.isDisposed) return@invokeLater
+                    Messages.showErrorDialog(project, "Critical Error: ${e.message}", "Error")
+                }
+            }
+        }
+    }
+
+    /**
+     * Runs `fcg init` off the EDT, refreshes VFS, and notifies cleanly.
+     */
+    fun initProject(
+        state: String = "getx",
+        blocStyle: String? = null,
+        httpClient: String = "get"
+    ) {
+        val projectPath = project.guessProjectDir()?.path ?: return
+        val application = ApplicationManager.getApplication()
+        application.executeOnPooledThread {
+            try {
+                val outcome = executeInit(
+                    projectPath = projectPath,
+                    state = state,
+                    blocStyle = blocStyle,
+                    httpClient = httpClient
+                )
+                application.invokeLater {
+                    handleOperationOutcome(
+                        projectPath = projectPath,
+                        successHeader = "Clean Architecture initialized ($state, $httpClient)!",
+                        featureLabel = "Multi-stack project initialization ('fcg init --state')",
                         outcome = outcome
                     )
                 }
@@ -1172,6 +1438,8 @@ class CliInvoker @JvmOverloads constructor(
         jsonSchema: String,
         crudMethods: List<String>,
         components: String = "all",
+        state: String? = null,
+        blocStyle: String? = null,
         onComplete: (CliOperationOutcome) -> Unit
     ) {
         val projectPath = project.guessProjectDir()?.path
@@ -1189,6 +1457,8 @@ class CliInvoker @JvmOverloads constructor(
                     jsonSchema = jsonSchema,
                     crudMethods = crudMethods,
                     components = components,
+                    state = state,
+                    blocStyle = blocStyle,
                     dryRun = true
                 )
             } catch (e: Exception) {

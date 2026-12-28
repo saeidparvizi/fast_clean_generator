@@ -19,9 +19,18 @@ abstract class BaseGenerateAction(private val mode: String, private val componen
             val jsonSchema = dialog.getJson()
             val crudMethods = dialog.getSelectedCrud()
             val components = dialog.getSelectedComponents()
+            val stack = dialog.getSelectedStack()
 
             val invoker = CliInvoker(project)
-            invoker.generateFeature(featureName, rootClassName, jsonSchema, crudMethods, components)
+            invoker.generateFeature(
+                featureName = featureName,
+                rootClassName = rootClassName,
+                jsonSchema = jsonSchema,
+                crudMethods = crudMethods,
+                components = components,
+                state = stack.stateArg,
+                blocStyle = stack.blocStyleArg
+            )
         }
     }
 }

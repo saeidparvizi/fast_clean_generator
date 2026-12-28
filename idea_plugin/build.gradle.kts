@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "com.fastclean"
-version = "1.5.0"
+version = "2.0.0"
 
 repositories {
     mavenCentral()
@@ -49,7 +49,7 @@ intellijPlatform {
     pluginConfiguration {
         id.set("com.fastclean.generator")
         name.set("Fast Clean Generator")
-        version.set("1.5.0")
+        version.set("2.0.0")
         
         vendor {
             name.set("Saeid Parvizi")
@@ -58,26 +58,35 @@ intellijPlatform {
         }
         
         description.set("""
-            A powerful productivity tool to generate Flutter Clean Architecture and GetX boilerplate code instantly.
+            Multi-stack AI-native code generator for Flutter Clean Architecture supporting <b>GetX</b>, <b>BLoC / Cubit</b> (with Dart 3 sealed states &amp; <code>get_it</code>), and zero-codegen <b>Riverpod</b> (<code>AsyncNotifier</code> + <code>go_router</code>).
             <br><br>
-            <b>⚠️ Important Requirement:</b><br>
+            <b>Important Requirement:</b><br>
             To use this plugin, you must have the CLI package installed on your system. Run the following command in your terminal:<br>
             <code>dart pub global activate fast_clean_generator</code>
             <br><br>
             <b>Key Features:</b>
             <ul>
-                <li>Full Project Bootstrapping (create command)</li>
+                <li>Multi-stack initialization (<code>fcg init</code>) for GetX, BLoC, Cubit, and Riverpod with <code>fcg.yaml</code> config</li>
+                <li>Auto-detected State Management dropdown in Generate Feature dialog</li>
                 <li>Recursive Class Generation for deep JSON schemas</li>
                 <li>Unified Network Layer (Dio/GetConnect supported)</li>
                 <li>Safe shell-free CLI execution with UTF-8 <code>--json-file</code> temp schemas</li>
                 <li>Dry-Run Preview tree and one-click Copy CLI Command for AI prompts</li>
                 <li>Structured <code>--json-output</code> notifications and auto-open of newly created files</li>
-                <li>One-click <code>fcg ai-init</code> setup for Agent Skills, Cursor rules, <code>AGENTS.md</code>, and Copilot instructions</li>
+                <li>Stack-aware <code>fcg ai-init</code> setup for Agent Skills, Cursor rules, <code>AGENTS.md</code>, and Copilot instructions</li>
                 <li>Granular control over component generation (Entity, Model, Repository, etc.)</li>
             </ul>
         """.trimIndent())
 
         changeNotes.set("""
+            <h3>2.0.0</h3>
+            <ul>
+                <li><b>Multi-Stack Engine:</b> Full support for <b>GetX</b> (default), <b>BLoC / Cubit</b> (Dart 3 sealed events/states + <code>get_it</code> + <code>go_router</code>), and zero-codegen <b>Riverpod</b> (<code>AsyncNotifier</code> + pure Provider DI + <code>go_router</code>).</li>
+                <li>Added automatic project stack detection from <code>fcg.yaml</code> and <code>pubspec.yaml</code>, pre-selecting the new <b>State Management</b> dropdown in the Generate Feature dialog.</li>
+                <li>Added <b>Initialize Clean Architecture (fcg init)</b> IDE action with compatible HTTP client gating (disables GetConnect for non-GetX stacks).</li>
+                <li>Passed <code>--state</code> and <code>--bloc-style</code> safely via <code>GeneralCommandLine</code> with v2.0.0 CLI version gating and updated Copy CLI Command output.</li>
+                <li>Stack-aware <code>fcg ai-init</code> and MCP server synchronization.</li>
+            </ul>
             <h3>1.5.0</h3>
             <ul>
                 <li>Synchronized plugin version with <b>fast_clean_generator v1.5.0</b> (MCP server + AI-Native CLI). Retains full compatibility with CLI &gt;= 1.4.0 AI-native features and graceful fallback for older CLIs.</li>
