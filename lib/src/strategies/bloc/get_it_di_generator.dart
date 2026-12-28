@@ -211,7 +211,7 @@ $body
       src = src.replaceFirstMapped(pattern, (m) {
         final head = m.group(1)!;
         final tail = m.group(2)!;
-        if (head.contains('${uc.paramName}:')) {
+        if (RegExp('\\b${RegExp.escape(uc.paramName)}\\s*:').hasMatch(head)) {
           return m.group(0)!;
         }
         return '$head\n        ${uc.paramName}: sl<${uc.className}>(),$tail';

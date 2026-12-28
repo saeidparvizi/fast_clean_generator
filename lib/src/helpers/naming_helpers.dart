@@ -69,6 +69,26 @@ const Set<String> _dartReservedKeywords = {
   'yield',
 };
 
+/// Infers the Dart element type for a non-empty primitive JSON [list].
+///
+/// Promotes mixed `int` and `double` lists to `'double'` and heterogeneous
+/// lists to `'dynamic'` to prevent runtime cast exceptions.
+String inferListElementType(List<dynamic> list) {
+  if (list.isEmpty) {
+    return 'dynamic';
+  }
+  if (list.every((e) => e is num)) {
+    return list.any((e) => e is double) ? 'double' : 'int';
+  }
+  if (list.every((e) => e is bool)) {
+    return 'bool';
+  }
+  if (list.every((e) => e is String)) {
+    return 'String';
+  }
+  return 'dynamic';
+}
+
 /// Infers the Dart type name for an entity field from its sample JSON [value].
 ///
 /// Uses [key] to derive nested entity type names for maps and lists of maps.
@@ -87,18 +107,11 @@ String dartTypeForEntity(dynamic value, String key) {
   }
   if (value is List) {
     if (value.isNotEmpty) {
-      final first = value.first;
-      if (first is Map) {
+      if (value.first is Map) {
         return 'List<${toPascal(key)}Entity>';
-      } else if (first is int) {
-        return 'List<int>';
-      } else if (first is double) {
-        return 'List<double>';
-      } else if (first is bool) {
-        return 'List<bool>';
-      } else if (first is String) {
-        return 'List<String>';
       }
+      final elemType = inferListElementType(value);
+      return 'List<$elemType>';
     }
     return 'List<dynamic>';
   }
@@ -153,9 +166,22 @@ String toPascal(String s) {
   return parts;
 }
 
-/// Converts a JSON [key] with hyphens or spaces to lowercase `snake_case`.
-String toSnakeFromKey(String key) =>
-    key.trim().replaceAll(RegExp(r'[\s-]+'), '_').toLowerCase();
+/// Converts a JSON [key] with spaces, hyphens, or punctuation to a safe
+/// lowercase `snake_case` base name (preserving a single leading underscore
+/// such as `'_id'`).
+String toSnakeFromKey(String key) {
+  final trimmed = key.trim();
+  if (trimmed.isEmpty) {
+    return '';
+  }
+  final leadingUnderscore = trimmed.startsWith('_') ? '_' : '';
+  final sanitized = trimmed
+      .replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_')
+      .replaceAll(RegExp(r'_+'), '_')
+      .replaceAll(RegExp(r'^_+|_+$'), '')
+      .toLowerCase();
+  return '$leadingUnderscore$sanitized';
+}
 
 /// Converts a `PascalCase`, `camelCase`, or separated [name] to `snake_case`.
 ///

@@ -52,11 +52,11 @@ $repoInterfaceImport
 class ${pascalFeature}RepositoryImpl implements ${pascalFeature}Repository {
   ${pascalFeature}RepositoryImpl({
     required this.remoteData,
-    required RepositoryExecutor executor,
-  }) : _executor = executor;
+    required this.executor,
+  });
 
   final ${pascalFeature}RemoteData remoteData;
-  final RepositoryExecutor _executor;
+  final RepositoryExecutor executor;
 ''';
 
   final file = File(repoPath);
@@ -78,35 +78,35 @@ class ${pascalFeature}RepositoryImpl implements ${pascalFeature}Repository {
         methodName = 'get$pascalClass';
         returnType = 'Future<Either<Failure, ${pascalClass}Entity>>';
         body =
-            '    return _executor.execute(() => remoteData.get$pascalClass(params));';
+            '    return executor.execute(() => remoteData.get$pascalClass(params));';
         break;
 
       case 'list':
         methodName = 'get$pluralPascal';
         returnType = 'Future<Either<Failure, List<${pascalClass}Entity>>>';
         body =
-            '    return _executor.execute(() => remoteData.get$pluralPascal(params));';
+            '    return executor.execute(() => remoteData.get$pluralPascal(params));';
         break;
 
       case 'add':
         methodName = 'add$pascalClass';
         returnType = 'Future<Either<Failure, ${pascalClass}Entity>>';
         body =
-            '    return _executor.execute(() => remoteData.add$pascalClass(params));';
+            '    return executor.execute(() => remoteData.add$pascalClass(params));';
         break;
 
       case 'update':
         methodName = 'update$pascalClass';
         returnType = 'Future<Either<Failure, ${pascalClass}Entity>>';
         body =
-            '    return _executor.execute(() => remoteData.update$pascalClass(params));';
+            '    return executor.execute(() => remoteData.update$pascalClass(params));';
         break;
 
       case 'delete':
         methodName = 'delete$pascalClass';
         returnType = 'Future<Either<Failure, Map<String, dynamic>>>';
         body =
-            '    return _executor.execute(() => remoteData.delete$pascalClass(params));';
+            '    return executor.execute(() => remoteData.delete$pascalClass(params));';
         break;
 
       default:

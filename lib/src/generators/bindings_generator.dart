@@ -186,7 +186,10 @@ class BindingGenerator {
                 updatedContent.replaceFirstMapped(ctrlPattern, (m) {
               final head = m.group(1)!;
               final tail = m.group(2)!;
-              if (head.contains(paramName)) return m.group(0)!;
+              if (RegExp('\\b${RegExp.escape(paramName)}\\s*:')
+                  .hasMatch(head)) {
+                return m.group(0)!;
+              }
               return '$head\n      ${entry.value}$tail';
             });
           }

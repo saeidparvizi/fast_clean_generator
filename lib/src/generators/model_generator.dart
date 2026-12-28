@@ -55,26 +55,46 @@ String generateModel({
       if (value is Map) {
         final nested = toPascal(key);
         b.writeln(
-          "      $camel: json['$escapedKey'] != null ? ${nested}Model.fromJson(json['$escapedKey']) : null,",
+          "      $camel: json['$escapedKey'] != null ? ${nested}Model.fromJson(Map<String, dynamic>.from(json['$escapedKey'] as Map)) : null,",
         );
       } else if (value is List && value.isNotEmpty) {
         if (value.first is Map) {
           final nested = toPascal(key);
           b.writeln(
-            "      $camel: (json['$escapedKey'] as List?)?.map((e) => ${nested}Model.fromJson(e)).toList(),",
+            "      $camel: (json['$escapedKey'] as List?)?.map((e) => ${nested}Model.fromJson(Map<String, dynamic>.from(e as Map))).toList(),",
           );
         } else {
-          final first = value.first;
-          String type = 'dynamic';
-          if (first is String) type = 'String';
-          if (first is int) type = 'int';
-          if (first is double) type = 'double';
-          if (first is bool) type = 'bool';
-
-          b.writeln(
-            "      $camel: json['$escapedKey'] != null ? List<$type>.from(json['$escapedKey']) : null,",
-          );
+          final type = inferListElementType(value);
+          if (type == 'double') {
+            b.writeln(
+              "      $camel: (json['$escapedKey'] as List?)?.map((e) => (e as num).toDouble()).toList(),",
+            );
+          } else if (type == 'int') {
+            b.writeln(
+              "      $camel: (json['$escapedKey'] as List?)?.map((e) => (e as num).toInt()).toList(),",
+            );
+          } else if (type == 'dynamic') {
+            b.writeln(
+              "      $camel: json['$escapedKey'] != null ? List<dynamic>.from(json['$escapedKey'] as List) : null,",
+            );
+          } else {
+            b.writeln(
+              "      $camel: json['$escapedKey'] != null ? List<$type>.from(json['$escapedKey'] as List) : null,",
+            );
+          }
         }
+      } else if (value is List) {
+        b.writeln(
+          "      $camel: json['$escapedKey'] != null ? List<dynamic>.from(json['$escapedKey'] as List) : null,",
+        );
+      } else if (value is double) {
+        b.writeln(
+          "      $camel: (json['$escapedKey'] as num?)?.toDouble(),",
+        );
+      } else if (value is int) {
+        b.writeln(
+          "      $camel: (json['$escapedKey'] as num?)?.toInt(),",
+        );
       } else {
         b.writeln("      $camel: json['$escapedKey'],");
       }
@@ -111,7 +131,7 @@ String generateModel({
 
   b.writeln('  static List<${pascalClass}Model> fromJsonList(List list) {');
   b.writeln(
-    '    return list.map((item) => ${pascalClass}Model.fromJson(item as Map<String, dynamic>)).toList();',
+    '    return list.map((item) => ${pascalClass}Model.fromJson(Map<String, dynamic>.from(item as Map))).toList();',
   );
   b.writeln('  }');
 
