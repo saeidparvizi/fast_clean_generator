@@ -1,10 +1,51 @@
 # Fast Clean Generator
 
-A Dart CLI and library code generator that accelerates Flutter development by scaffolding **Clean Architecture** layers and **GetX** state management directly from JSON schemas.
+Multi-stack AI-native Dart CLI, library, MCP server, and Android Studio plugin that scaffolds **Flutter Clean Architecture** layers for **GetX**, **BLoC / Cubit**, and zero-codegen **Riverpod** directly from JSON schemas.
 
 [![Dart CI](https://github.com/saeidparvizi/fast_clean_generator/actions/workflows/dart.yml/badge.svg)](https://github.com/saeidparvizi/fast_clean_generator/actions/workflows/dart.yml)
 [![Pub Version](https://img.shields.io/pub/v/fast_clean_generator)](https://pub.dev/packages/fast_clean_generator)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+---
+
+## Choose Your Stack (`GetX` | `BLoC` | `Riverpod`)
+
+One JSON schema, one CLI, three idiomatic Clean Architecture stacks — with shared state-agnostic Domain (`Entity`, `UseCase`, `Repository`), Data (`Model`, `RepositoryImpl`, `RemoteData`), and pure-Flutter UI widgets (`Form`, `DeleteDialog`).
+
+| Stack | Flag | State Pattern | DI | Routing | HTTP | Codegen |
+| --- | --- | --- | --- | --- | --- | --- |
+| **GetX** *(default)* | `--state=getx` | `GetxController` + `GetView`/`GetBuilder` | `Bindings` (`Get.lazyPut`) | `GetPage` / `AppPages` | `GetConnect` or `Dio` | None |
+| **BLoC** | `--state=bloc` | Dart 3 `sealed class` Events & States (`Equatable`) | `get_it` (`injection_container.dart`) | `go_router` (`AppRouter`) | `Dio` | None |
+| **Cubit** | `--state=bloc --bloc-style=cubit` | Lightweight `Cubit<State>` + Dart 3 `sealed` States | `get_it` (`injection_container.dart`) | `go_router` (`AppRouter`) | `Dio` | None |
+| **Riverpod** | `--state=riverpod` | `AsyncNotifier<List<Entity>>` + `ConsumerWidget` | Pure `Provider` graph | `go_router` (`AppRouter`) | `Dio` | **Zero `build_runner`** |
+
+### Project Configuration (`fcg.yaml`) & Precedence
+
+Running `fcg init` writes a flat, zero-dependency `fcg.yaml` at your project root:
+
+```yaml
+# fast_clean_generator project configuration
+schema_version: 2
+state: bloc
+http: dio
+router: go_router
+di: get_it
+bloc_style: bloc
+```
+
+Every `fcg generate`, `fcg ai-init`, and `fcg mcp` call resolves the active stack deterministically:
+
+1. **Explicit CLI flags** (`--state`, `--http`, `--router`, `--bloc-style`)
+2. **Project `fcg.yaml`**
+3. **Auto-detection from `pubspec.yaml`** (`flutter_bloc` → `bloc`, `flutter_riverpod` → `riverpod`, `get` → `getx`)
+4. **Default (`getx`)** — guaranteeing 100% v1.x backward compatibility
+
+### Migrating from v1.x to v2.0.0
+
+**Zero breaking changes** for existing GetX projects:
+- Omitting `--state` on a project with no `fcg.yaml` and no `flutter_bloc` / `flutter_riverpod` dependency continues to generate identical GetX code (`GetxController`, `Bindings`, `GetPage`, `GetConnect`/`Dio`).
+- All v1.x CLI flags, `GeneratorEngine` signatures, and `lib/features/<feature>/...` paths remain intact.
+- Upgrade globally with `dart pub global activate fast_clean_generator`, then optionally run `fcg ai-init --force` to refresh stack-aware AI skills.
 
 ---
 
@@ -70,10 +111,10 @@ Exposed deterministic MCP tools (all validated strictly against `projectPath` to
 
 | Tool | Key Arguments | Purpose |
 | --- | --- | --- |
-| `fcg_inspect_project` | `projectPath` | Reads `pubspec.yaml`, detects package name & HTTP client (`get` vs `dio`), lists `lib/features/`, and checks AI skill installation status. |
-| `fcg_init_project` | `projectPath`, `httpClient`, `dryRun` | Scaffolds Clean Architecture core files, networking (`get` \| `dio`), `lib/main.dart`, and `pubspec.yaml` dependencies. |
-| `fcg_generate_feature` | `projectPath`, `featureName`, `className`, `jsonSchema`, `crud`, `components`, `dryRun`, `force` | Generates or incrementally merges feature layers and returns exact created/updated/skipped POSIX file paths. |
-| `fcg_setup_ai_skills` | `projectPath`, `targets`, `dryRun`, `force` | Installs or updates Agent Skill, Cursor rule, `AGENTS.md`, and Copilot instructions. |
+| `fcg_inspect_project` | `projectPath` | Reads `fcg.yaml` and `pubspec.yaml`, detects package name, `stateManagement`, `httpClient`, `router`, `di`, `blocStyle`, `configSource`, `hasFcgConfig`, lists `lib/features/`, and checks AI skill installation status. |
+| `fcg_init_project` | `projectPath`, `state`, `httpClient`, `router`, `blocStyle`, `dryRun` | Scaffolds Clean Architecture core files, `fcg.yaml`, networking, routing, DI, `lib/main.dart`, and `pubspec.yaml` dependencies for `getx`, `bloc` (`bloc`/`cubit`), or `riverpod`. |
+| `fcg_generate_feature` | `projectPath`, `featureName`, `className`, `jsonSchema`, `crud`, `components`, `state`, `httpClient`, `router`, `blocStyle`, `dryRun`, `force` | Generates or incrementally merges feature layers and returns exact created/updated/skipped POSIX file paths. |
+| `fcg_setup_ai_skills` | `projectPath`, `targets`, `state`, `dryRun`, `force` | Installs or updates stack-aware Agent Skill, Cursor rule, `AGENTS.md`, and Copilot instructions. |
 
 ### 2. Install Agent Skills & Rules (`fcg ai-init`)
 
@@ -115,7 +156,7 @@ Every `--json-output` response emits a single valid JSON object to `stdout` (zer
 ```json
 {
   "ok": true,
-  "version": "1.5.0",
+  "version": "2.0.0",
   "command": "generate",
   "dryRun": false,
   "feature": "todo",
@@ -190,11 +231,20 @@ fcg create my_awesome_app --org com.example
 Run this from your Flutter project root (where `pubspec.yaml` lives):
 
 ```sh
-# Default GetConnect networking
+# Default GetX + GetConnect
 fcg init
 
-# Or Dio networking
-fcg init --http=dio
+# GetX + Dio
+fcg init --state=getx --http=dio
+
+# BLoC (Dart 3 sealed states + get_it + go_router + Dio)
+fcg init --state=bloc --http=dio
+
+# Cubit variant
+fcg init --state=bloc --bloc-style=cubit --http=dio
+
+# Riverpod (zero-codegen AsyncNotifier + pure Provider DI + go_router + Dio)
+fcg init --state=riverpod --http=dio
 ```
 
 Existing core files are skipped automatically to protect custom code. Only `lib/main.dart` is updated to wire `GetMaterialApp`, themes, translations, and routes.
@@ -243,9 +293,13 @@ fcg generate --headless \
 | *(global)* | `--version` | `-v` | Print the installed version of `fast_clean_generator`. |
 | *(global)* | `--help` | `-h` | Show usage help for the CLI or a subcommand. |
 | `create <name>` | `--org` | `-o` | Organization identifier in reverse domain notation (e.g., `com.example`). |
-| `init` | `--http` | `-n` | Networking client: `get` (default) or `dio`. |
+| `init` | `--state` | — | Stack to scaffold: `getx` (default), `bloc`, or `riverpod`. |
+| `init` | `--http` | `-n` | Networking client: `dio`, `get`, or `get_connect` (defaults to `get` for `getx`, `dio` for `bloc`/`riverpod`). |
+| `init` | `--router` | — | Routing library: `getx` or `go_router` (auto-selected from `--state`). |
+| `init` | `--bloc-style` | — | Style when `--state=bloc`: `bloc` (default) or `cubit`. |
 | `mcp` | — | — | Start the built-in MCP JSON-RPC 2.0 server over `stdio` (`stdout` strictly reserved for protocol frames). |
 | `ai-init` | `--target` | — | Comma-separated targets: `all` (default), `skill`, `cursor`, `copilot`, `agents`. |
+| `ai-init` | `--state` | — | Override stack guidance (`getx`, `bloc`, `riverpod`); defaults to `fcg.yaml` / `pubspec.yaml` inference. |
 | `ai-init` | `--dry-run` | — | Preview files that would be created, updated, or skipped without writing. |
 | `ai-init` | `--force` | — | Overwrite existing standalone AI files (`SKILL.md`, `.cursor/rules/*.mdc`). |
 | `ai-init` | `--json-output` | — | Emit a single valid JSON object to `stdout` without ANSI codes. |
@@ -253,6 +307,10 @@ fcg generate --headless \
 | `generate` | `--json-file` | — | Read the JSON schema strictly from a UTF-8 file path. Mutually exclusive with `--json`. |
 | `generate` | `--feature` | `-f` | Feature name (e.g., `booking`, `userProfile`). Required in `--headless` / `--json-output` mode. |
 | `generate` | `--class` | `-c` | Root model class name in PascalCase (e.g., `Payment`). Required in `--headless` / `--json-output` mode. |
+| `generate` | `--state` | — | Override state stack (`getx`, `bloc`, `riverpod`). |
+| `generate` | `--http` | — | Override HTTP client (`dio`, `get`, `get_connect`). |
+| `generate` | `--router` | — | Override router (`getx`, `go_router`). |
+| `generate` | `--bloc-style` | — | Override BLoC style (`bloc`, `cubit`). |
 | `generate` | `--crud` | `-m` | Comma-separated subset of `list,get,add,update,delete` (defaults to all in `--headless` mode). |
 | `generate` | `--components` | `-o` | `all` or comma-separated subset of: `entity`, `model`, `usecase`/`usecases`, `repository`, `binding`/`bindings`, `remotedata`/`data`, `controller`, `page`, `form`, `route`. |
 | `generate` | `--headless` | — | Run non-interactively without prompts (exits non-zero on validation or generation errors). |
@@ -317,8 +375,8 @@ For programmatic usage in Dart (including `dryRun` and `GenerationResult`), see 
 ## Quality Assurance
 
 - **Strict Static Analysis**: Passes `dart analyze --fatal-infos --fatal-warnings` with strict casts, strict inference, strict raw types, and `public_member_api_docs`.
-- **Comprehensive Parallel Testing**: **122 tests** running safely in parallel (no `dart_test.yaml` serial workaround), covering helpers, CLI commands, interactive `stdin` flows, AI templates/markers, MCP JSON-RPC 2.0 protocol and subprocess E2E tests, incremental merges, edge cases, and regression fixes.
-- **Generated-Code Verification**: Offline integration tests run `dart analyze --fatal-warnings` on generated GetConnect and Dio projects (including `update` CRUD, nested objects, primitive lists, irregular plurals, multi-word camelCase features, and Dart reserved keywords).
+- **Comprehensive Parallel Testing**: **137 tests** running safely in parallel (no `dart_test.yaml` serial workaround), covering helpers, CLI commands, interactive `stdin` flows, `StackConfig`/`fcg.yaml`, `SchemaParser`, AI templates/markers, MCP JSON-RPC 2.0 protocol and subprocess E2E tests, incremental merges, edge cases, and regression fixes.
+- **Generated-Code Verification (4-Matrix Offline Suite)**: Offline integration tests run `dart analyze --fatal-warnings` on generated **GetX+GetConnect**, **GetX+Dio**, **BLoC/Cubit+Dio+get_it+go_router**, and **Riverpod+Dio+go_router** projects (covering nested objects, primitive lists, irregular plurals, multi-word camelCase features, Dart reserved keywords, incremental CRUD expansion, and second-feature merges — asserting zero `package:get/` imports in BLoC/Cubit and zero `package:get/` / `package:get_it/` imports in Riverpod).
 - **Cross-Platform CI/CD**: Automated GitHub Actions run formatting, strict static analysis, and parallel tests on `ubuntu-latest`, `macos-latest`, and `windows-latest`, plus `dart doc --dry-run` and `dart pub publish --dry-run` on `ubuntu-latest`.
 
 ---

@@ -1,16 +1,16 @@
 name: fast_clean_generator
-description: CLI and library code generator that scaffolds Flutter Clean Architecture layers with GetX state management, CRUD use cases, routing, and recursive JSON models.
-version: 1.5.0
+description: Multi-stack Flutter Clean Architecture generator for GetX, BLoC/Cubit, and Riverpod with CLI, Android Studio plugin, Agent Skills, and MCP server.
+version: 2.0.0
 homepage: https://github.com/saeidparvizi/fast_clean_generator
 repository: https://github.com/saeidparvizi/fast_clean_generator
 issue_tracker: https://github.com/saeidparvizi/fast_clean_generator/issues
 
 topics:
   - clean-architecture
-  - code-generation
   - flutter
-  - getx
-  - cli
+  - bloc
+  - riverpod
+  - code-generation
 
 environment:
   sdk: '>=3.0.0 <4.0.0'

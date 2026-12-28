@@ -3,9 +3,9 @@ import 'dart:io';
 import 'package:fast_clean_generator/fast_clean_generator.dart';
 import 'package:path/path.dart' as p;
 
-/// Demonstrates programmatic usage of [GeneratorEngine] (including dry-run
-/// preview and [GenerationResult] inspection) inside an isolated temporary
-/// project directory.
+/// Demonstrates programmatic multi-stack usage of [GeneratorEngine] (GetX,
+/// BLoC/Cubit, and zero-codegen Riverpod), including dry-run preview and
+/// [GenerationResult] inspection inside an isolated temporary project.
 Future<void> main() async {
   final tempDir = Directory.systemTemp.createTempSync('fcg_example_');
 
@@ -32,7 +32,7 @@ Future<void> main() async {
     final engine = GeneratorEngine(workingDirectory: tempDir.path);
     const crud = ['list', 'get', 'add', 'update', 'delete'];
 
-    // 1. Preview planned changes without touching disk.
+    // 1. Preview planned GetX changes without touching disk.
     final preview = await engine.generate(
       jsonOrPath: schemaJson,
       rootClass: 'Todo',
@@ -41,22 +41,40 @@ Future<void> main() async {
       options: GenerateOptions(crudMethods: crud, dryRun: true),
     );
     stdout.writeln(
-      'Dry-run would create ${preview.createdFiles.length} files.',
+      'GetX dry-run would create ${preview.createdFiles.length} files.',
     );
 
-    // 2. Generate files and inspect the structured GenerationResult.
-    final result = await engine.generate(
+    // 2. Generate a BLoC feature with Dart 3 sealed states + get_it + go_router.
+    final blocResult = await engine.generate(
       jsonOrPath: schemaJson,
       rootClass: 'Todo',
-      feature: 'todo',
+      feature: 'todo_bloc',
       crudMethods: crud,
       options: GenerateOptions(crudMethods: crud),
+      state: StateType.bloc,
+      http: HttpClientType.dio,
+      router: RouterType.goRouter,
+    );
+    stdout.writeln(
+      'BLoC created: ${blocResult.createdFiles.length} files '
+      '(updated: ${blocResult.updatedFiles.length})',
     );
 
-    stdout.writeln('Created: ${result.createdFiles.length} files');
-    stdout.writeln('Updated: ${result.updatedFiles.length} files');
-    stdout.writeln('Skipped: ${result.skippedFiles.length} files');
-    stdout.writeln('Warnings: ${result.warnings.length}');
+    // 3. Generate a zero-codegen Riverpod AsyncNotifier feature + go_router.
+    final riverpodResult = await engine.generate(
+      jsonOrPath: schemaJson,
+      rootClass: 'Todo',
+      feature: 'todo_riverpod',
+      crudMethods: crud,
+      options: GenerateOptions(crudMethods: crud),
+      state: StateType.riverpod,
+      http: HttpClientType.dio,
+      router: RouterType.goRouter,
+    );
+    stdout.writeln(
+      'Riverpod created: ${riverpodResult.createdFiles.length} files '
+      '(updated: ${riverpodResult.updatedFiles.length})',
+    );
   } on GeneratorException catch (e) {
     stderr.writeln('Generation error: $e');
     exitCode = 1;

@@ -1,6 +1,6 @@
 # GEMINI.md — fast_clean_generator
 
-Operational guidelines and architectural contract for Antigravity/Gemini agents working on **`fast_clean_generator`** (Flutter/Dart Clean Architecture + GetX CLI code generator).
+Operational guidelines and architectural contract for Antigravity/Gemini agents working on **`fast_clean_generator`** v2.0.0 (Multi-Stack Flutter/Dart Clean Architecture CLI, MCP server, and JetBrains plugin supporting **GetX**, **BLoC/Cubit**, and zero-codegen **Riverpod**).
 
 ---
 
@@ -11,14 +11,28 @@ Operational guidelines and architectural contract for Antigravity/Gemini agents 
 ├── bin/
 │   └── fast_clean_generator.dart       # CLI entrypoint (`fast_clean_gen` / `fcg`) using package:args CommandRunner
 ├── lib/
-│   ├── fast_clean_generator.dart       # Public library barrel (exports GeneratorEngine, GenerateOptions, GenerationResult, GeneratorException hierarchy)
+│   ├── fast_clean_generator.dart       # Public library barrel (exports GeneratorEngine, GenerateOptions, GenerationResult, StackConfig, blueprint IR, exceptions)
 │   └── src/
-│       ├── generate_code.dart          # Core orchestrator (`GeneratorEngine`) returning `GenerationResult`
+│       ├── generate_code.dart          # Core orchestrator (`GeneratorEngine`): StackConfig -> SchemaParser -> StrategyRegistry -> FilePlanExecutor
+│       ├── blueprint/                  # Intermediate Representation (IR) & config
+│       │   ├── stack_config.dart            # StateType/HttpClientType/RouterType/DiType/BlocStyle, StackConfig, zero-dep fcg.yaml parser/writer, precedence resolver
+│       │   ├── feature_blueprint.dart       # Immutable FieldBlueprint, ModelBlueprint, FeatureBlueprint
+│       │   └── schema_parser.dart           # Single-pass schema validator & FeatureBlueprint builder
+│       ├── strategies/                 # Multi-stack Strategy Pattern
+│       │   ├── generated_file_plan.dart     # GeneratedFilePlan & FilePlanExecutor (dry-run, force, mergeable)
+│       │   ├── state_strategy.dart          # StateManagementStrategy interface
+│       │   ├── router_strategy.dart         # RouterStrategy interface
+│       │   ├── http_strategy.dart           # HttpStrategy interface
+│       │   ├── strategy_registry.dart       # Resolves concrete strategies from StackConfig
+│       │   ├── shared/                      # State-agnostic Domain, Data, Http, GoRouter, and pure-Flutter UI generators
+│       │   ├── getx/                        # GetxStateStrategy & GetxRouterStrategy (100% v1.x compatible)
+│       │   ├── bloc/                        # BlocStateStrategy (Dart 3 sealed events/states, Bloc/Cubit) & get_it DI generator
+│       │   └── riverpod/                    # RiverpodStateStrategy (zero-codegen AsyncNotifier + pure Provider DI)
 │       ├── commands/                   # CLI subcommands
-│       │   ├── ai_init_command.dart         # `fcg ai-init [--target] [--dry-run] [--force] [--json-output]`
+│       │   ├── ai_init_command.dart         # `fcg ai-init [--target] [--state] [--dry-run] [--force] [--json-output]`
 │       │   ├── create_project_command.dart  # `fcg create <name> [--org]`
-│       │   ├── init_project_command.dart    # `fcg init [--http get|dio]`
-│       │   ├── generate_code_command.dart   # `fcg generate` (interactive, `--headless`, `--dry-run`, `--force`, `--json-file`, `--json-output`)
+│       │   ├── init_project_command.dart    # `fcg init [--state] [--http] [--router] [--bloc-style]`
+│       │   ├── generate_code_command.dart   # `fcg generate` (interactive, `--headless`, `--state`, `--http`, `--router`, `--bloc-style`, `--dry-run`, `--force`, `--json-file`, `--json-output`)
 │       │   └── mcp_command.dart             # `fcg mcp` (zero-dependency JSON-RPC 2.0 stdio server)
 │       ├── exceptions/
 │       │   └── generator_exception.dart     # `GeneratorException`, `ProjectException`, `JsonSchemaException`, `GenerationException`
@@ -36,8 +50,8 @@ Operational guidelines and architectural contract for Antigravity/Gemini agents 
 │       ├── mcp/                        # Built-in MCP stdio server (zero extra dependencies)
 │       │   ├── mcp_path_guard.dart          # Lexical + symlink path-traversal guard
 │       │   ├── mcp_server.dart              # JSON-RPC 2.0 stdio loop and protocol dispatch
-│       │   └── mcp_tools.dart               # 4 deterministic MCP tools (`inspect`, `init`, `generate`, `setup_ai_skills`)
-│       └── generators/                 # Template & incremental-merge code generators
+│       │   └── mcp_tools.dart               # 4 stack-aware MCP tools (`inspect`, `init`, `generate`, `setup_ai_skills`)
+│       └── generators/                 # Core & GetX template builders + stack-aware AI templates
 │           ├── ai_templates.dart            # Agent Skill (`SKILL.md`), Cursor `.mdc`, and marker-guarded `AGENTS.md` / Copilot templates
 │           ├── core_generators.dart         # Core scaffolding (`Failure`, `ServerException`, `BaseUseCase`, `ApiProvider`/`ApiHelper`, theme, i18n, `main.dart`)
 │           ├── entity_generator.dart        # Domain entities (`Equatable`)
@@ -170,6 +184,6 @@ The `idea_plugin/` module wraps the CLI via `CliInvoker.kt` and `GenerateFeature
 
 ## 6. Repository Hygiene
 
-- Keep `GEMINI.md`, `MARATHON_HANDOFF.md`, `idea_plugin/`, `coverage/`, and `build/` listed in `.pubignore` so they are excluded from `pub.dev` archives.
+- Keep `GEMINI.md`, `MARATHON_HANDOFF.md`, `V2_MARATHON_HANDOFF.md`, `idea_plugin/`, `coverage/`, `doc/`, and `build/` listed in `.pubignore` so they are excluded from `pub.dev` archives. Never add `test/` to `.pubignore`.
 - Never commit secrets, tokens, or IDE build artifacts.
 - Never run destructive git commands or publish commands automatically.
