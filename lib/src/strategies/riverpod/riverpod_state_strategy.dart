@@ -182,7 +182,7 @@ class MyApp extends StatelessWidget {
 
   @override
   String buildAiSkillGuidance() => '''
-- **Presentation (Riverpod, zero codegen)** (`presentation/providers`, `presentation/notifiers`, `presentation/pages`, `presentation/widgets`): Pure `Provider` DI graph (`*_providers.dart`) wiring DataSource -> Repository -> UseCases -> `AsyncNotifierProvider` / `FutureProvider.autoDispose.family`, `AsyncNotifier<List<Entity>>` with immutable `AsyncValue` transitions (`AsyncValue.loading()` / `data` / `error` / `guard`), `ConsumerWidget` screens using `ref.watch` and `ref.read(...notifier)`, and pure callback-based forms/dialogs.
+- **Presentation (Riverpod, zero codegen)** (`presentation/providers`, `presentation/notifiers`, `presentation/pages`, `presentation/widgets`): Pure `Provider` DI graph (`*_providers.dart`, `apiClientProvider`) wiring DataSource -> Repository -> UseCases -> `AsyncNotifierProvider` / `FutureProvider.autoDispose.family`, `AsyncNotifier<List<Entity>>` with `AsyncValue` states and `ref.invalidateSelf()` on mutations (compatible with Riverpod 2.x & 3.x, zero `valueOrNull`), `ConsumerWidget` screens using `ref.watch` and `ref.read(...notifier)`, and pure callback-based forms/dialogs.
 - **Routes (`go_router`)** (`routes/*_routes.dart`, `lib/core/routes/app_routes.dart`, `lib/core/routes/app_router.dart`): Feature `List<RouteBase>` lists spread into `AppRouter.router` with `AppRoutes` constants (`context.push` / `context.pop`).
 - **Stack Rules**: Never introduce `package:get/`, `package:get_it/`, or `build_runner` / `@riverpod` annotations in Riverpod projects.''';
 
@@ -211,7 +211,7 @@ import 'package:$projectName/features/$feature/domain/repositories/${snakeFeatur
 
 final ${camelFeature}RemoteDataProvider = Provider<${pascalFeature}RemoteData>((ref) {
   return ${pascalFeature}RemoteDataImp(
-    apiProvider: ref.watch(apiProviderProvider),
+    apiProvider: ref.watch(apiClientProvider),
     apiHelper: ref.watch(apiHelperProvider),
   );
 });
@@ -395,8 +395,6 @@ final ${camelFeature}RepositoryProvider = Provider<${pascalFeature}Repository>((
     final payload = _buildPayloadMap(model, 'item');
     return '''
   Future<String?> add$pascal(${pascal}Entity item) async {
-    final previous = state.valueOrNull ?? const <${pascal}Entity>[];
-    state = const AsyncValue.loading();
     final payload = <String, dynamic>{
 $payload
     };
@@ -404,12 +402,9 @@ $payload
       {'${model.camelName}': payload},
     );
     return result.fold(
-      (failure) {
-        state = AsyncValue.error(failure.message, StackTrace.current);
-        return failure.message;
-      },
-      (created) {
-        state = AsyncValue.data(<${pascal}Entity>[...previous, created]);
+      (failure) => failure.message,
+      (_) {
+        ref.invalidateSelf();
         return null;
       },
     );
@@ -420,12 +415,9 @@ $payload
   String _buildUpdateMethod(FeatureBlueprint blueprint) {
     final model = blueprint.rootModel;
     final pascal = model.pascalName;
-    final idField = model.idFieldName;
     final payload = _buildPayloadMap(model, 'item');
     return '''
   Future<String?> update$pascal(${pascal}Entity item) async {
-    final previous = state.valueOrNull ?? const <${pascal}Entity>[];
-    state = const AsyncValue.loading();
     final payload = <String, dynamic>{
 $payload
     };
@@ -433,15 +425,9 @@ $payload
       {'${model.camelName}': payload},
     );
     return result.fold(
-      (failure) {
-        state = AsyncValue.error(failure.message, StackTrace.current);
-        return failure.message;
-      },
-      (updated) {
-        final next = previous
-            .map((e) => e.$idField == updated.$idField ? updated : e)
-            .toList();
-        state = AsyncValue.data(next);
+      (failure) => failure.message,
+      (_) {
+        ref.invalidateSelf();
         return null;
       },
     );
@@ -452,20 +438,13 @@ $payload
   String _buildDeleteMethod(FeatureBlueprint blueprint) {
     final model = blueprint.rootModel;
     final pascal = model.pascalName;
-    final idField = model.idFieldName;
     return '''
   Future<String?> delete$pascal(dynamic id) async {
-    final previous = state.valueOrNull ?? const <${pascal}Entity>[];
-    state = const AsyncValue.loading();
     final result = await ref.read(delete${pascal}UseCaseProvider)({'id': id});
     return result.fold(
-      (failure) {
-        state = AsyncValue.error(failure.message, StackTrace.current);
-        return failure.message;
-      },
+      (failure) => failure.message,
       (_) {
-        final next = previous.where((e) => e.$idField != id).toList();
-        state = AsyncValue.data(next);
+        ref.invalidateSelf();
         return null;
       },
     );
@@ -815,7 +794,7 @@ class Add${pascal}Screen extends ConsumerWidget {
               return;
             }
             Utils.showMessage(context, message: '$pascal added successfully');
-            context.pop(true);
+            context.pop();
           },
         ),
       ),
@@ -836,14 +815,22 @@ class Add${pascal}Screen extends ConsumerWidget {
 
     final bodyExpr = blueprint.hasGet
         ? '''
-      body: cached != null || id == null || id!.isEmpty
+      body: cached != null
           ? _buildForm(context, ref, cached)
-          : ref.watch(${camel}DetailProvider(id!)).when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => Center(child: Text(error.toString())),
-              data: (item) => _buildForm(context, ref, item),
-            ),'''
-        : '      body: _buildForm(context, ref, cached),';
+          : (id == null || id!.isEmpty)
+              ? _buildMissingDataFallback(context)
+              : ref.watch(${camel}DetailProvider(id!)).when(
+                  loading: () => const Center(child: CircularProgressIndicator()),
+                  error: (error, _) => _buildMissingDataFallback(
+                    context,
+                    message: error.toString(),
+                  ),
+                  data: (item) => _buildForm(context, ref, item),
+                ),'''
+        : '''
+      body: cached != null
+          ? _buildForm(context, ref, cached)
+          : _buildMissingDataFallback(context),''';
 
     return '''
 import 'package:flutter/material.dart';
@@ -880,10 +867,36 @@ $bodyExpr
     );
   }
 
+  Widget _buildMissingDataFallback(
+    BuildContext context, {
+    String? message,
+  }) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              message ??
+                  'Unable to load $pascal data. Please go back and try again.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: () => context.pop(),
+              child: const Text('Go Back'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildForm(
     BuildContext context,
     WidgetRef ref,
-    ${pascal}Entity? data,
+    ${pascal}Entity data,
   ) {
     return Padding(
       padding: const EdgeInsets.all(16.0),
@@ -899,7 +912,7 @@ $bodyExpr
             return;
           }
           Utils.showMessage(context, message: '$pascal updated successfully');
-          context.pop(true);
+          context.pop();
         },
       ),
     );
@@ -916,7 +929,7 @@ import '../data/network/api_provider.dart';
 import '../helpers/api_helper.dart';
 import '../utils/repository_executor.dart';
 
-final apiProviderProvider = Provider<ApiProvider>((ref) {
+final apiClientProvider = Provider<ApiProvider>((ref) {
   return ApiProvider();
 });
 
