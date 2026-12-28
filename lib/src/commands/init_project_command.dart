@@ -3,64 +3,58 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
+import '../blueprint/stack_config.dart';
 import '../generators/core_generators.dart';
 import '../helpers/cli_io.dart';
 import '../helpers/file_helpers.dart';
 import '../helpers/project_helpers.dart';
 import '../helpers/terminal_style.dart';
 import '../models/generation_result.dart';
+import '../strategies/strategy_registry.dart';
 
 /// Core directories created when initializing a Flutter project for Clean
-/// Architecture.
-List<String> coreProjectDirectories() => <String>[
-      p.join('lib', 'core', 'data', 'network'),
-      p.join('lib', 'core', 'exceptions'),
-      p.join('lib', 'core', 'helpers'),
-      p.join('lib', 'core', 'routes'),
-      p.join('lib', 'core', 'use_case'),
-      p.join('lib', 'core', 'utils'),
-      p.join('lib', 'core', 'widgets'),
-      p.join('lib', 'core', 'theme'),
-      p.join('lib', 'core', 'translations'),
-      p.join('lib', 'features'),
-    ];
+/// Architecture (defaults to GetX when [state] is omitted).
+List<String> coreProjectDirectories([StateType state = StateType.getx]) =>
+    const StrategyRegistry().resolveState(state).coreDirectories;
 
 /// Core Dart files generated during Clean Architecture project initialization.
-Map<String, String> coreProjectFiles(String httpLibrary) => <String, String>{
-      p.join('lib', 'core', 'exceptions', 'failure.dart'):
-          CoreGenerator.generateFailure(),
-      p.join('lib', 'core', 'exceptions', 'server_exception.dart'):
-          CoreGenerator.generateServerException(),
-      p.join('lib', 'core', 'use_case', 'base_use_case.dart'):
-          CoreGenerator.generateUseCase(),
-      p.join('lib', 'core', 'utils', 'repository_executor.dart'):
-          CoreGenerator.generateRepositoryExecutor(),
-      p.join('lib', 'core', 'utils', 'utils.dart'):
-          CoreGenerator.generateUtils(),
-      p.join('lib', 'core', 'data', 'network', 'api_provider.dart'):
-          httpLibrary == 'dio'
-              ? CoreGenerator.generateDioProvider()
-              : CoreGenerator.generateApiProvider(),
-      p.join('lib', 'core', 'helpers', 'api_helper.dart'): httpLibrary == 'dio'
-          ? CoreGenerator.generateDioHelper()
-          : CoreGenerator.generateApiHelper(),
-      p.join('lib', 'core', 'routes', 'app_routes.dart'):
-          CoreGenerator.generateInitialAppRoutes(),
-      p.join('lib', 'core', 'routes', 'app_pages.dart'):
-          CoreGenerator.generateInitialAppPages(),
-      p.join('lib', 'core', 'widgets', 'input.dart'):
-          CoreGenerator.generateAppInput(),
-      p.join('lib', 'core', 'widgets', 'appbar.dart'):
-          CoreGenerator.generateAppAppbar(),
-      p.join('lib', 'core', 'theme', 'app_colors.dart'):
-          CoreGenerator.generateAppColors(),
-      p.join('lib', 'core', 'theme', 'app_theme.dart'):
-          CoreGenerator.generateAppTheme(),
-      p.join('lib', 'core', 'translations', 'app_translations.dart'):
-          CoreGenerator.generateAppTranslations(),
-      p.join('lib', 'core', 'translations', 'en_us.dart'):
-          CoreGenerator.generateEnUs(),
-    };
+///
+/// Preserves the v1.x signature when only [httpLibrary] is supplied (defaulting
+/// to GetX), and switches to BLoC/Cubit or Riverpod core files when [stack] is
+/// provided.
+Map<String, String> coreProjectFiles(
+  String httpLibrary, {
+  StackConfig? stack,
+}) {
+  final effectiveStack = stack ??
+      StackConfig.defaultsFor(
+        StateType.getx,
+        http: HttpClientType.parse(httpLibrary),
+      );
+  final strategies = const StrategyRegistry().resolve(effectiveStack);
+
+  return <String, String>{
+    p.join('lib', 'core', 'exceptions', 'failure.dart'):
+        CoreGenerator.generateFailure(),
+    p.join('lib', 'core', 'exceptions', 'server_exception.dart'):
+        CoreGenerator.generateServerException(),
+    p.join('lib', 'core', 'use_case', 'base_use_case.dart'):
+        CoreGenerator.generateUseCase(),
+    p.join('lib', 'core', 'utils', 'repository_executor.dart'):
+        CoreGenerator.generateRepositoryExecutor(),
+    ...strategies.http.planCoreHttpFiles(stack: effectiveStack),
+    ...strategies.router.planCoreRouterFiles(stack: effectiveStack),
+    ...strategies.state.planCoreFiles(stack: effectiveStack),
+    p.join('lib', 'core', 'widgets', 'input.dart'):
+        CoreGenerator.generateAppInput(),
+    p.join('lib', 'core', 'widgets', 'appbar.dart'):
+        CoreGenerator.generateAppAppbar(),
+    p.join('lib', 'core', 'theme', 'app_colors.dart'):
+        CoreGenerator.generateAppColors(),
+    p.join('lib', 'core', 'theme', 'app_theme.dart'):
+        CoreGenerator.generateAppTheme(),
+  };
+}
 
 /// Outcome returned by [initializeFlutterProject].
 class InitProjectOutcome {
@@ -69,6 +63,9 @@ class InitProjectOutcome {
 
   /// Selected HTTP networking library (`'get'` or `'dio'`).
   final String httpLibrary;
+
+  /// Resolved architecture stack written to `fcg.yaml`.
+  final StackConfig stack;
 
   /// Structured created, updated, skipped, and warning file lists.
   final GenerationResult result;
@@ -80,13 +77,20 @@ class InitProjectOutcome {
   InitProjectOutcome({
     required this.projectName,
     required this.httpLibrary,
+    StackConfig? stack,
     required this.result,
     List<String> addedDependencies = const [],
-  }) : addedDependencies = List<String>.unmodifiable(addedDependencies);
+  })  : stack = stack ??
+            StackConfig.defaultsFor(
+              StateType.getx,
+              http: HttpClientType.parse(httpLibrary),
+            ),
+        addedDependencies = List<String>.unmodifiable(addedDependencies);
 }
 
 /// Initializes a Flutter project at [workingDirectory] with Clean Architecture
-/// directories, core files, `lib/main.dart`, and `pubspec.yaml` dependencies.
+/// directories, core files, `fcg.yaml`, `lib/main.dart`, and `pubspec.yaml`
+/// dependencies for the chosen stack.
 ///
 /// When [dryRun] is `true`, plans all changes without writing to disk.
 /// Optional [validatePath] is invoked before accessing each relative target
@@ -94,6 +98,10 @@ class InitProjectOutcome {
 Future<InitProjectOutcome> initializeFlutterProject({
   required String workingDirectory,
   required String httpLibrary,
+  StateType? state,
+  RouterType? router,
+  DiType? di,
+  BlocStyle? blocStyle,
   bool dryRun = false,
   void Function(String line)? log,
   void Function(String path)? validatePath,
@@ -108,6 +116,18 @@ Future<InitProjectOutcome> initializeFlutterProject({
   checkPath('pubspec.yaml');
   final projectName = detectProjectName(workingDirectory: workingDirectory);
 
+  final effectiveState = state ?? StateType.getx;
+  final effectiveHttp = HttpClientType.parse(httpLibrary);
+  final stack = StackConfig.defaultsFor(
+    effectiveState,
+    http: effectiveHttp,
+    router: router,
+    di: di,
+    blocStyle: blocStyle,
+    source: StackConfigSource.configFile,
+  );
+  final strategies = const StrategyRegistry().resolve(stack);
+
   final createdFiles = <String>[];
   final updatedFiles = <String>[];
   final skippedFiles = <String>[];
@@ -115,7 +135,7 @@ Future<InitProjectOutcome> initializeFlutterProject({
   final addedDeps = <String>[];
 
   // 1. Validate and create core directories
-  final dirs = coreProjectDirectories();
+  final dirs = strategies.state.coreDirectories;
   emit(TerminalStyle.info('\n📂 Creating Directories...'));
   for (final dir in dirs) {
     checkPath(dir);
@@ -126,7 +146,7 @@ Future<InitProjectOutcome> initializeFlutterProject({
   }
 
   // 2. Create core files (skip existing)
-  final files = coreProjectFiles(httpLibrary);
+  final files = coreProjectFiles(effectiveHttp.cliName, stack: stack);
   emit(TerminalStyle.info('\n📄 Generating Core Files...'));
   for (final entry in files.entries) {
     checkPath(entry.key);
@@ -155,12 +175,51 @@ Future<InitProjectOutcome> initializeFlutterProject({
     );
   }
 
+  // Write or update fcg.yaml so future generates know the exact stack.
+  checkPath(kFcgConfigFileName);
+  final configFile = File(p.join(workingDirectory, kFcgConfigFileName));
+  final configYaml = stack.toYaml();
+  if (!configFile.existsSync()) {
+    createdFiles.add(kFcgConfigFileName);
+    if (!dryRun) {
+      await writeFcgConfig(workingDirectory, stack);
+    }
+    emit(
+      dryRun
+          ? '  [dry-run] Would generate: $kFcgConfigFileName'
+          : TerminalStyle.success('  ✓ Generated: $kFcgConfigFileName'),
+    );
+  } else {
+    final existingYaml = await configFile.readAsString();
+    if (existingYaml.trimRight() == configYaml.trimRight()) {
+      skippedFiles.add(kFcgConfigFileName);
+      emit(
+        dryRun
+            ? '  [dry-run] Would skip (unchanged): $kFcgConfigFileName'
+            : '  • Skipped (unchanged): $kFcgConfigFileName',
+      );
+    } else {
+      updatedFiles.add(kFcgConfigFileName);
+      if (!dryRun) {
+        await writeFcgConfig(workingDirectory, stack);
+      }
+      emit(
+        dryRun
+            ? '  [dry-run] Would update: $kFcgConfigFileName'
+            : TerminalStyle.success('  ✓ Updated: $kFcgConfigFileName'),
+      );
+    }
+  }
+
   // Special handling for main.dart (overwrite default Flutter counter app)
   final mainDartPath = p.join('lib', 'main.dart');
   checkPath(mainDartPath);
   final mainPosixPath = toPosixPath(mainDartPath);
   final mainFile = File(p.join(workingDirectory, mainDartPath));
-  final mainContent = CoreGenerator.generateMainDart();
+  final mainContent = strategies.state.planMainDart(stack: stack);
+  final mainLabel = stack.state == StateType.getx
+      ? 'Set up GetMaterialApp'
+      : 'Set up ${stack.state.wireName} + GoRouter';
   if (mainFile.existsSync()) {
     final existingMain = await mainFile.readAsString();
     if (existingMain.trimRight() == mainContent.trimRight()) {
@@ -177,10 +236,8 @@ Future<InitProjectOutcome> initializeFlutterProject({
       }
       emit(
         dryRun
-            ? '  [dry-run] Would update: $mainDartPath (Set up GetMaterialApp)'
-            : TerminalStyle.success(
-                '  ✓ Updated: $mainDartPath (Set up GetMaterialApp)',
-              ),
+            ? '  [dry-run] Would update: $mainDartPath ($mainLabel)'
+            : TerminalStyle.success('  ✓ Updated: $mainDartPath ($mainLabel)'),
       );
     }
   } else {
@@ -190,10 +247,8 @@ Future<InitProjectOutcome> initializeFlutterProject({
     }
     emit(
       dryRun
-          ? '  [dry-run] Would create: $mainDartPath (Set up GetMaterialApp)'
-          : TerminalStyle.success(
-              '  ✓ Updated: $mainDartPath (Set up GetMaterialApp)',
-            ),
+          ? '  [dry-run] Would create: $mainDartPath ($mainLabel)'
+          : TerminalStyle.success('  ✓ Updated: $mainDartPath ($mainLabel)'),
     );
   }
 
@@ -201,12 +256,7 @@ Future<InitProjectOutcome> initializeFlutterProject({
   emit(TerminalStyle.info('\n📦 Updating pubspec.yaml dependencies...'));
   final pubspecFile = File(p.join(workingDirectory, 'pubspec.yaml'));
   final lines = await pubspecFile.readAsLines();
-  final dependenciesToAdd = <String, String>{
-    'get': '^4.6.6',
-    'dartz': '^0.10.1',
-    'equatable': '^2.0.5',
-    if (httpLibrary == 'dio') 'dio': '^5.4.1',
-  };
+  final dependenciesToAdd = strategies.collectRequiredDependencies();
 
   int dependenciesLineIndex = -1;
   bool inDependenciesSection = false;
@@ -282,7 +332,8 @@ Future<InitProjectOutcome> initializeFlutterProject({
 
   return InitProjectOutcome(
     projectName: projectName,
-    httpLibrary: httpLibrary,
+    httpLibrary: effectiveHttp.cliName,
+    stack: stack,
     result: GenerationResult(
       createdFiles: createdFiles,
       updatedFiles: updatedFiles,
@@ -304,7 +355,7 @@ class InitProjectCommand extends Command<void> {
 
   @override
   String get description =>
-      'Initializes a new Flutter project with Clean Architecture structure and core files.';
+      'Initializes a Flutter project with Clean Architecture structure, fcg.yaml, and core files.';
 
   /// Creates an [InitProjectCommand] and registers its CLI options.
   ///
@@ -316,11 +367,28 @@ class InitProjectCommand extends Command<void> {
   })  : _workingDirectory = workingDirectory,
         _io = io ?? CliIO() {
     argParser.addOption(
+      'state',
+      help: 'State management stack to scaffold.',
+      allowed: ['getx', 'bloc', 'riverpod'],
+      defaultsTo: 'getx',
+    );
+    argParser.addOption(
       'http',
       abbr: 'n',
-      help: 'Choose the networking library to use.',
-      allowed: ['get', 'dio'],
-      defaultsTo: 'get',
+      help:
+          'Choose the networking library to use (defaults to get for getx, dio for bloc/riverpod).',
+      allowed: ['get', 'get_connect', 'dio'],
+    );
+    argParser.addOption(
+      'router',
+      help:
+          'Routing library to scaffold (defaults to getx for getx, go_router for bloc/riverpod).',
+      allowed: ['getx', 'go_router'],
+    );
+    argParser.addOption(
+      'bloc-style',
+      help: 'Style when --state=bloc: bloc (sealed events) or cubit.',
+      allowed: ['bloc', 'cubit'],
     );
   }
 
@@ -335,14 +403,32 @@ class InitProjectCommand extends Command<void> {
     final projectName = detectProjectName(workingDirectory: rootDir);
     _io.writeln(TerminalStyle.info('Project Name: $projectName'));
 
-    final httpLibrary = argResults?['http'] as String? ?? 'get';
+    final state = StateType.parse(argResults?['state'] as String? ?? 'getx');
+    final rawHttp = argResults?['http'] as String?;
+    final http = rawHttp != null
+        ? HttpClientType.parse(rawHttp)
+        : (state == StateType.getx
+            ? HttpClientType.getConnect
+            : HttpClientType.dio);
+    final rawRouter = argResults?['router'] as String?;
+    final router = rawRouter != null ? RouterType.parse(rawRouter) : null;
+    final rawBlocStyle = argResults?['bloc-style'] as String?;
+    final blocStyle =
+        rawBlocStyle != null ? BlocStyle.parse(rawBlocStyle) : null;
+
     _io.writeln(
-      TerminalStyle.info('Networking Library: ${httpLibrary.toUpperCase()}'),
+      TerminalStyle.info('State Management: ${state.wireName.toUpperCase()}'),
+    );
+    _io.writeln(
+      TerminalStyle.info('Networking Library: ${http.cliName.toUpperCase()}'),
     );
 
     await initializeFlutterProject(
       workingDirectory: rootDir,
-      httpLibrary: httpLibrary,
+      httpLibrary: http.cliName,
+      state: state,
+      router: router,
+      blocStyle: blocStyle,
       log: _io.writeln,
     );
 

@@ -123,12 +123,52 @@ class Dio {
     'flutter',
     'material.dart',
     '''
+typedef VoidCallback = void Function();
+
 class Key {
   const Key(this.value);
   final String value;
 }
 
-class BuildContext {}
+class BuildContext {
+  bool get mounted => true;
+}
+
+class Navigator {
+  static Navigator of(BuildContext context) => Navigator();
+  void pop([Object? result]) {}
+}
+
+class SnackBar extends Widget {
+  const SnackBar({
+    required Widget content,
+    Color? backgroundColor,
+    super.key,
+  });
+}
+
+class ScaffoldMessenger {
+  static ScaffoldMessenger of(BuildContext context) => ScaffoldMessenger();
+  void showSnackBar(SnackBar snackBar) {}
+}
+
+class WidgetsFlutterBinding {
+  static void ensureInitialized() {}
+}
+
+class RouterConfig<T> {}
+
+class MaterialApp extends Widget {
+  const MaterialApp.router({
+    String? title,
+    ThemeData? theme,
+    ThemeData? darkTheme,
+    ThemeMode? themeMode,
+    RouterConfig<Object>? routerConfig,
+    bool? debugShowCheckedModeBanner,
+    super.key,
+  });
+}
 
 class Size {
   const Size.fromHeight(double height);
@@ -245,6 +285,13 @@ class Icon extends Widget {
 
 class Text extends Widget {
   const Text(String data, {TextStyle? style, TextAlign? textAlign, super.key});
+}
+
+class Builder extends Widget {
+  const Builder({
+    required Widget Function(BuildContext context) builder,
+    super.key,
+  });
 }
 
 class Center extends Widget {
@@ -471,10 +518,11 @@ Future<DateTime?> showDatePicker({
 }) async =>
     null;
 
-Future<void> showDialog({
+Future<T?> showDialog<T>({
   required BuildContext context,
   required Widget Function(BuildContext) builder,
-}) async {}
+}) async =>
+    null;
 ''',
   );
 
@@ -637,6 +685,114 @@ class Get {
 
 class GetBuilder<T extends GetxController> extends Widget {
   const GetBuilder({required Widget Function(T controller) builder, super.key});
+}
+''',
+  );
+
+  writePkg(
+    'get_it',
+    'get_it.dart',
+    '''
+class GetIt {
+  GetIt._();
+  static final GetIt instance = GetIt._();
+  bool isRegistered<T extends Object>() => false;
+  void registerLazySingleton<T extends Object>(T Function() factoryFunc) {}
+  void registerFactory<T extends Object>(T Function() factoryFunc) {}
+  T call<T extends Object>() => throw UnimplementedError();
+}
+''',
+  );
+
+  writePkg(
+    'go_router',
+    'go_router.dart',
+    '''
+import 'package:flutter/material.dart';
+
+class GoRouterState {
+  Uri get uri => Uri.parse('/');
+  Object? get extra => null;
+}
+
+abstract class RouteBase {}
+
+class GoRoute extends RouteBase {
+  GoRoute({
+    required this.path,
+    this.name,
+    this.builder,
+  });
+  final String path;
+  final String? name;
+  final Widget Function(BuildContext context, GoRouterState state)? builder;
+}
+
+class GoRouter extends RouterConfig<Object> {
+  GoRouter({
+    String? initialLocation,
+    required List<RouteBase> routes,
+    Widget Function(BuildContext context, GoRouterState state)? errorBuilder,
+  });
+}
+
+extension GoRouterContextExt on BuildContext {
+  Future<T?> push<T extends Object?>(String location, {Object? extra}) async =>
+      null;
+  void go(String location, {Object? extra}) {}
+  void pop<T extends Object?>([T? result]) {}
+}
+''',
+  );
+
+  writePkg(
+    'flutter_bloc',
+    'flutter_bloc.dart',
+    '''
+import 'package:flutter/material.dart';
+
+class Emitter<State> {
+  void call(State state) {}
+}
+
+abstract class Cubit<State> {
+  Cubit(State initialState);
+  void emit(State state) {}
+}
+
+abstract class Bloc<Event, State> extends Cubit<State> {
+  Bloc(super.initialState);
+  void on<E extends Event>(
+    Future<void> Function(E event, Emitter<State> emit) handler,
+  ) {}
+  void add(Event event) {}
+}
+
+class BlocProvider<T extends Cubit<Object?>> extends Widget {
+  const BlocProvider({
+    required T Function(BuildContext context) create,
+    required Widget child,
+    super.key,
+  });
+}
+
+class BlocBuilder<B extends Cubit<S>, S> extends Widget {
+  const BlocBuilder({
+    required Widget Function(BuildContext context, S state) builder,
+    super.key,
+  });
+}
+
+class BlocConsumer<B extends Cubit<S>, S> extends Widget {
+  const BlocConsumer({
+    required void Function(BuildContext context, S state) listener,
+    required Widget Function(BuildContext context, S state) builder,
+    super.key,
+  });
+}
+
+extension BlocReadContext on BuildContext {
+  T read<T>() => throw UnimplementedError();
 }
 ''',
   );
@@ -840,6 +996,228 @@ dependencies:
         analyze.exitCode,
         equals(0),
         reason: 'Dio project failed dart analyze:\n'
+            '${analyze.stdout}\n${analyze.stderr}',
+      );
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    Future<void> createBlocPubspec() async {
+      File(p.join(tempDir.path, 'pubspec.yaml')).writeAsStringSync('''
+name: sample_flutter_app
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+dependencies:
+  equatable:
+    path: stubs/equatable
+  dartz:
+    path: stubs/dartz
+  dio:
+    path: stubs/dio
+  flutter_bloc:
+    path: stubs/flutter_bloc
+  get_it:
+    path: stubs/get_it
+  go_router:
+    path: stubs/go_router
+  flutter:
+    path: stubs/flutter
+''');
+    }
+
+    void assertNoGetxImports(String projectDir) {
+      final libDir = Directory(p.join(projectDir, 'lib'));
+      for (final entity in libDir.listSync(recursive: true)) {
+        if (entity is File && entity.path.endsWith('.dart')) {
+          final content = entity.readAsStringSync();
+          expect(
+            content,
+            isNot(contains('package:get/')),
+            reason: 'Unexpected package:get/ import in ${entity.path}',
+          );
+        }
+      }
+    }
+
+    test('Matrix 3: BLoC + Dio + get_it + go_router passes dart analyze',
+        () async {
+      await createBlocPubspec();
+      final initRunner = CommandRunner<void>('fcg', 'test')
+        ..addCommand(InitProjectCommand(workingDirectory: tempDir.path));
+      await initRunner.run(['init', '--state=bloc', '--http=dio']);
+
+      expect(
+        File(p.join(tempDir.path, 'fcg.yaml')).existsSync(),
+        isTrue,
+      );
+
+      final engine = GeneratorEngine(
+        workingDirectory: tempDir.path,
+        logger: (_) {},
+      );
+      final allCrud = ['list', 'get', 'add', 'update', 'delete'];
+
+      // 1. Complex schema (nested object, primitive list, reserved keyword, irregular plural)
+      await engine.generate(
+        jsonOrPath: '''
+{
+  "category_id": 1,
+  "title": "Books",
+  "default": true,
+  "price": 19.5,
+  "due_date": "2026-12-31",
+  "tags": ["fiction", "dart"],
+  "metadata": {
+    "author": "Saeid"
+  }
+}
+''',
+        rootClass: 'Category',
+        feature: 'catalog',
+        crudMethods: allCrud,
+        options: GenerateOptions(crudMethods: allCrud),
+      );
+
+      // 2. Second feature to verify incremental injection_container.dart & app_router.dart merges
+      await engine.generate(
+        jsonOrPath: '{"id": 10, "name": "Order 10", "total": 99.0}',
+        rootClass: 'Order',
+        feature: 'orders',
+        crudMethods: ['list'],
+        options: GenerateOptions(crudMethods: ['list']),
+      );
+      // Incremental CRUD expansion on second feature
+      await engine.generate(
+        jsonOrPath: '{"id": 10, "name": "Order 10", "total": 99.0}',
+        rootClass: 'Order',
+        feature: 'orders',
+        crudMethods: ['get', 'add', 'update', 'delete'],
+        options:
+            GenerateOptions(crudMethods: ['get', 'add', 'update', 'delete']),
+      );
+
+      assertNoGetxImports(tempDir.path);
+
+      final diContainer = File(
+        p.join(tempDir.path, 'lib', 'core', 'di', 'injection_container.dart'),
+      ).readAsStringSync();
+      expect(diContainer, contains('initCatalogDependencies();'));
+      expect(diContainer, contains('initOrdersDependencies();'));
+
+      final appRouter = File(
+        p.join(tempDir.path, 'lib', 'core', 'routes', 'app_router.dart'),
+      ).readAsStringSync();
+      expect(appRouter, contains('...catalogRoutes,'));
+      expect(appRouter, contains('...ordersRoutes,'));
+
+      final blocState = File(
+        p.join(
+          tempDir.path,
+          'lib',
+          'features',
+          'catalog',
+          'presentation',
+          'bloc',
+          'category_state.dart',
+        ),
+      ).readAsStringSync();
+      expect(blocState, contains('sealed class CategoryState'));
+
+      final pubGet = await Process.run(
+        'dart',
+        ['--suppress-analytics', 'pub', 'get', '--offline'],
+        workingDirectory: tempDir.path,
+      );
+      expect(pubGet.exitCode, equals(0), reason: '${pubGet.stderr}');
+
+      final analyze = await Process.run(
+        'dart',
+        ['--suppress-analytics', 'analyze', '--fatal-warnings'],
+        workingDirectory: tempDir.path,
+      );
+      expect(
+        analyze.exitCode,
+        equals(0),
+        reason: 'BLoC project failed dart analyze:\n'
+            '${analyze.stdout}\n${analyze.stderr}',
+      );
+    }, timeout: const Timeout(Duration(minutes: 2)));
+
+    test('Matrix 3b: Cubit + Dio + get_it + go_router passes dart analyze',
+        () async {
+      await createBlocPubspec();
+      final initRunner = CommandRunner<void>('fcg', 'test')
+        ..addCommand(InitProjectCommand(workingDirectory: tempDir.path));
+      await initRunner
+          .run(['init', '--state=bloc', '--bloc-style=cubit', '--http=dio']);
+
+      final engine = GeneratorEngine(
+        workingDirectory: tempDir.path,
+        logger: (_) {},
+      );
+      final allCrud = ['list', 'get', 'add', 'update', 'delete'];
+
+      await engine.generate(
+        jsonOrPath: '''
+{
+  "category_id": 1,
+  "title": "Electronics",
+  "default": false,
+  "tags": ["tech", "mobile"],
+  "metadata": {
+    "brand": "Acme"
+  }
+}
+''',
+        rootClass: 'Category',
+        feature: 'catalog',
+        crudMethods: allCrud,
+        options: GenerateOptions(crudMethods: allCrud),
+      );
+
+      await engine.generate(
+        jsonOrPath: '{"id": 2, "label": "Invoice 2", "amount": 50.0}',
+        rootClass: 'Invoice',
+        feature: 'billing',
+        crudMethods: allCrud,
+        options: GenerateOptions(crudMethods: allCrud),
+      );
+
+      assertNoGetxImports(tempDir.path);
+
+      final cubitFile = File(
+        p.join(
+          tempDir.path,
+          'lib',
+          'features',
+          'catalog',
+          'presentation',
+          'cubit',
+          'category_cubit.dart',
+        ),
+      );
+      expect(cubitFile.existsSync(), isTrue);
+      expect(
+        cubitFile.readAsStringSync(),
+        contains('extends Cubit<CategoryState>'),
+      );
+
+      final pubGet = await Process.run(
+        'dart',
+        ['--suppress-analytics', 'pub', 'get', '--offline'],
+        workingDirectory: tempDir.path,
+      );
+      expect(pubGet.exitCode, equals(0), reason: '${pubGet.stderr}');
+
+      final analyze = await Process.run(
+        'dart',
+        ['--suppress-analytics', 'analyze', '--fatal-warnings'],
+        workingDirectory: tempDir.path,
+      );
+      expect(
+        analyze.exitCode,
+        equals(0),
+        reason: 'Cubit project failed dart analyze:\n'
             '${analyze.stdout}\n${analyze.stderr}',
       );
     }, timeout: const Timeout(Duration(minutes: 2)));
